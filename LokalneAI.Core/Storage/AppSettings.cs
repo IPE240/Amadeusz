@@ -18,6 +18,9 @@ public sealed class AppSettings
 
     public const int DefaultGatewayPort = 11435;
 
+    /// <summary>Domyślny port wejścia „obsługa CDE” (tylko 127.0.0.1).</summary>
+    public const int DefaultCdeServicePort = 11437;
+
     public string OllamaUrl { get; set; } = OllamaClient.DefaultUrl;
 
     public string Model { get; set; } = DefaultModel;
@@ -118,6 +121,18 @@ public sealed class AppSettings
     /// <summary>„Odblokuj dostęp do internetu”: czat i zakładka Code (w profilach, które pozwalają) szukają w sieci i czytają strony.</summary>
     public bool InternetAccess { get; set; }
 
+    /// <summary>
+    /// Ustawienia → „Obsługa CDE”: przyjmuj pytania ze strony CDE na tym komputerze (wejście HTTP tylko na 127.0.0.1).
+    /// Domyślnie wyłączone. Poświadczenia do bazy przychodzą w każdym pytaniu i nie są nigdzie zapisywane.
+    /// </summary>
+    public bool CdeServiceEnabled { get; set; }
+
+    /// <summary>Port wejścia „obsługa CDE”.</summary>
+    public int CdeServicePort { get; set; } = DefaultCdeServicePort;
+
+    /// <summary>Model do obsługi CDE; null = ten sam co w oknie (gdy w oknie jest model w chmurze — model lokalny zapasowy).</summary>
+    public string? CdeServiceModel { get; set; }
+
     /// <summary>Rozwinięte sekcje zakładki Ustawienia (nazwy z okna). Null = domyślne okna.</summary>
     public List<string>? OpenSections { get; set; }
 
@@ -145,6 +160,13 @@ public sealed class AppSettings
         {
             GatewayPort = DefaultGatewayPort;
         }
+
+        if (CdeServicePort is < 1024 or > 65535 || CdeServicePort == GatewayPort)
+        {
+            CdeServicePort = DefaultCdeServicePort;
+        }
+
+        CdeServiceModel = string.IsNullOrWhiteSpace(CdeServiceModel) ? null : CdeServiceModel.Trim();
 
         if (!ContextChoices.Contains(MaxContextForOthers))
         {

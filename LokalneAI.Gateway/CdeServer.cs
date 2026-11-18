@@ -594,9 +594,8 @@ public sealed class CdeServer : IAsyncDisposable
             return null;
         }
 
-        // Odpowiedź bez liczb do sprawdzenia (np. „nie ma danych”) — „nie dotyczy”.
-        var checkable = Harness.Validation.NumberGuard.FindUnsupported(turn.Text ?? "", []);
-        return checkable.Count == 0 ? null : JsonValue.Create(turn.NumbersVerified);
+        // Odpowiedź bez żadnej liczby (np. „nie ma danych”) — „nie dotyczy”. Uwaga: strażnik liczb pomija liczby całkowite 0–31.
+        return Harness.Validation.NumberGuard.Extract(turn.Text ?? "").Count == 0 ? null : JsonValue.Create(turn.NumbersVerified);
     }
 
     /// <summary>

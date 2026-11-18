@@ -540,6 +540,51 @@
                                 </StackPanel>
                             </Expander>
 
+                            <!-- Obsługa CDE -->
+                            <Expander x:Name="SectionCdeService" Style="{StaticResource PanelExpander}" Header="Obsługa CDE" Tag="{Binding CdeService.Summary}">
+                                <StackPanel>
+                                    <CheckBox Content="Przyjmuj pytania ze strony CDE na tym komputerze (tylko 127.0.0.1)"
+                                              IsChecked="{Binding CdeService.Enabled}" FontWeight="SemiBold" />
+                                    <TextBlock Text="{Binding CdeService.StatusText}" TextWrapping="Wrap" Margin="0,6,0,0">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding CdeService.StatusIsError}" Value="True">
+                                                        <Setter Property="Foreground" Value="{StaticResource BadBrush}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                    <WrapPanel Margin="0,8,0,0">
+                                        <TextBlock Text="Port" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <TextBox Width="70" Text="{Binding CdeService.PortText, UpdateSourceTrigger=LostFocus}"
+                                                 ToolTip="Domyślnie 11437. Ten sam port wpisz w ustawieniu CDE_AMADEUSZ_URL strony CDE (http://127.0.0.1:port)." />
+                                        <TextBlock Text="Model do obsługi CDE" VerticalAlignment="Center" Margin="18,0,6,0" />
+                                        <ComboBox Width="280" ItemsSource="{Binding CdeService.ModelChoices}" DisplayMemberPath="Label"
+                                                  SelectedValuePath="Value" SelectedValue="{Binding CdeService.SelectedModel}"
+                                                  ToolTip="Tylko modele lokalne. „Ten sam co w oknie”: gdy w oknie jest model w chmurze, obsługa CDE liczy modelem domyślnym biura." />
+                                    </WrapPanel>
+                                    <ItemsControl ItemsSource="{Binding CdeService.Activity}" Margin="0,8,0,0" MaxHeight="120">
+                                        <ItemsControl.Template>
+                                            <ControlTemplate>
+                                                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                                    <ItemsPresenter />
+                                                </ScrollViewer>
+                                            </ControlTemplate>
+                                        </ItemsControl.Template>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding}" FontSize="12" Foreground="{StaticResource MutedBrush}" />
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <TextBlock Style="{StaticResource Note}" Margin="0,8,0,0"
+                                               Text="Strona CDE na tym komputerze pyta Amadeusza umiejętnością cde (SQL tylko do odczytu). Do bazy łączy się loginem i hasłem użytkownika zalogowanego do CDE, przysłanymi w pytaniu — Amadeusz nie ma tu własnych uprawnień i niczego nie zapamiętuje. Z sieci tego portu nie widać. Liczy tylko model lokalny (przez kolejkę i „Gdzie liczyć”). Tu widać tylko czas, pytającego, model i wynik — bez treści pytań i odpowiedzi." />
+                                </StackPanel>
+                            </Expander>
+
                             <!-- Kolejka -->
                             <Expander x:Name="SectionQueue" Style="{StaticResource PanelExpander}" Header="Kolejka" Tag="{Binding Network.QueueSummary}">
                                 <StackPanel>

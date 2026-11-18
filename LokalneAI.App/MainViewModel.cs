@@ -34,6 +34,8 @@ public sealed class MainViewModel : ObservableObject
     /// <summary>Klucze API modeli w chmurze, zaszyfrowane kontem Windows.</summary>
     private readonly CloudKeyStore _keys;
     private readonly TaskCompletionSource _initialized = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    /// <summary>Zaplecze wejścia „obsługa CDE”: liczy przez bramę okna, bazę łączy poświadczeniami z pytania.</summary>
+    private readonly LokalneAI.Gateway.CdeBackend _cdeBackend;
     /// <summary>Czat: brama LokalneAI (kolejka, wybrany komputer), a gdy jej nie ma — Ollama na tym PC.</summary>
     private OllamaClient _client;
 
@@ -112,6 +114,10 @@ public sealed class MainViewModel : ObservableObject
             }
         };
         Cloud = new CloudViewModel(_settings, _keys, RebuildModels, SaveSettings);
+        // Obsługa CDE liczy przez bramę okna (kolejka, „Gdzie liczyć”) — adres czytany przy każdym pytaniu.
+        _cdeBackend = new LokalneAI.Gateway.CdeBackend(() => _client.BaseUrl);
+        CdeService = new CdeServiceViewModel(_settings, SaveSettings, CompleteCdeOptions, _cdeBackend,
+            options.CdePort is not null ? true : null, options.CdePort);
         Credentials = new CredentialsViewModel(new CredentialVault(), _settings, _keys, SaveSettings);
         WorkProfiles = new WorkProfilesViewModel(_settings, SaveSettings, ProfilesFolder.Find());
         if (_settingsStore.LoadError is { } loadError)
@@ -138,6 +144,9 @@ public sealed class MainViewModel : ObservableObject
 
     /// <summary>Ustawienia → „Modele w chmurze (test)”: klucze API i modele Claude, GPT, Gemini.</summary>
     public CloudViewModel Cloud { get; }
+
+    /// <summary>Ustawienia → „Obsługa CDE”: pytania ze strony CDE na tym komputerze (tylko 127.0.0.1).</summary>
+    public CdeServiceViewModel CdeService { get; }
 
     /// <summary>Ustawienia → Poświadczenia: wpisy PostgreSQL, FTP, SMB w Menedżerze poświadczeń Windows.</summary>
     public CredentialsViewModel Credentials { get; }
@@ -531,6 +540,7 @@ public sealed class MainViewModel : ObservableObject
             GpuText = card is null ? "Nie wykryłem karty graficznej — model policzy procesor" : "Karta: " + card.Describe();
             await Network.StartAsync(_local.BaseUrl, card?.Describe());
             UseGateway();
+            await CdeService.ApplyAsync();
             await RefreshAsync();
         }
         finally
@@ -573,6 +583,7 @@ public sealed class MainViewModel : ObservableObject
                 .OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase)
                 .ToList();
             RebuildModels();
+            CdeService.SetLocalModels(_localModels.Select(m => m.Name));
             var hiddenCloud = all.Count - _localModels.Count;
 
             if (_settings.ModelProvider is not null || _localModels.Any(m => SameModel(m.Name, wanted)))
@@ -781,8 +792,10 @@ public sealed class MainViewModel : ObservableObject
     {
         _cts?.Cancel();
         SaveSettings();
-        // Zamyka port bramy (inne komputery dostaną „nie ma połączenia”), najwyżej 3 s.
+        // Zamyka port bramy (inne komputery dostaną „nie ma połączenia”) i wejście CDE, najwyżej 3 s każde.
+        Task.Run(CdeService.StopAsync).Wait(TimeSpan.FromSeconds(3));
         Task.Run(Network.StopAsync).Wait(TimeSpan.FromSeconds(3));
+        _cdeBackend.Dispose();
     }
 
     /// <summary>Ustawienia dla okna pół-harnessu: ten sam serwer, model i kontekst co w oknie głównym.</summary>
@@ -810,6 +823,22 @@ public sealed class MainViewModel : ObservableObject
             Save = SaveSettings,
         };
     }
+
+    /// <summary>
+    /// Uzupełnia ustawienia wejścia CDE o to, co wie okno: folder profilu cde, model (sekcja „Obsługa CDE”, a gdy pusta —
+    /// model okna, ale tylko lokalny), komputer, który liczy, i kontekst. Wołane przy każdej zmianie ustawień sekcji.
+    /// </summary>
+    private LokalneAI.Gateway.CdeServiceOptions CompleteCdeOptions(LokalneAI.Gateway.CdeServiceOptions options) => options with
+    {
+        ProfileFolder = Path.Combine(ProfilesFolder.Find(), "cde"),
+        // Czytane przy każdym pytaniu (wątek w tle): same napisy z ustawień, bez obiektów okna.
+        DefaultModel = () => _settings.CdeServiceModel ?? (_settings.ModelProvider is null ? _settings.Model : null),
+        FallbackModel = AppSettings.DefaultModel,
+        ComputerName = () => Network.ComputerName,
+        Version = typeof(MainViewModel).Assembly.GetName().Version?.ToString(3) ?? "?",
+        ContextLength = Math.Max(16384, ContextLength),
+        Temperature = AppSettings.DefaultTemperature,
+    };
 
     internal static bool TryParseTemperature(string? text, out double value)
     {

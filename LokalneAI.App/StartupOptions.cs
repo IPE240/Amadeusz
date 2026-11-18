@@ -53,11 +53,21 @@ public sealed record StartupOptions(string? AutoTestQuestion, string? OutputDir,
     /// </summary>
     public string? HarnessConversations { get; init; }
 
+    /// <summary>
+    /// <c>--cde 11447</c>: kontrola obsługi CDE — okno (poza ekranem) włącza wejście CDE na tym porcie (tylko 127.0.0.1),
+    /// zapisuje <c>cde.json</c> w folderze <c>--wynik</c> i czeka na pytania do zabicia procesu albo przez <c>--czas</c>.
+    /// Ustawień użytkownika nie zmienia (jak każda kontrola); brama kontroli bierze wolny port.
+    /// </summary>
+    public int? CdePort { get; init; }
+
+    /// <summary><c>--czas 3600</c>: ile sekund kontrola obsługi CDE czeka na pytania; brak = do zabicia procesu.</summary>
+    public int? CdeSeconds { get; init; }
+
     public static StartupOptions Parse(IReadOnlyList<string> args)
     {
         string? question = null, output = null, url = null, model = null, harness = null, connection = null, person = null, roots = null;
         string? tab = null, computeOn = null, settingsPath = null, keysPath = null, conversations = null;
-        int? port = null;
+        int? port = null, cdePort = null, cdeSeconds = null;
         var expand = false;
         var share = false;
         for (var i = 0; i < args.Count; i++)
@@ -127,6 +137,15 @@ public sealed record StartupOptions(string? AutoTestQuestion, string? OutputDir,
                     keysPath = value;
                     i++;
                     break;
+                case "--cde":
+                    cdePort = int.TryParse(value, out var cde) ? cde : null;
+                    question ??= "-"; // kontrola bez pytania w czacie
+                    i++;
+                    break;
+                case "--czas":
+                    cdeSeconds = int.TryParse(value, out var seconds) ? seconds : null;
+                    i++;
+                    break;
             }
         }
 
@@ -143,6 +162,8 @@ public sealed record StartupOptions(string? AutoTestQuestion, string? OutputDir,
             Share = share,
             SettingsPath = settingsPath,
             KeysPath = keysPath,
+            CdePort = cdePort,
+            CdeSeconds = cdeSeconds,
         };
     }
 }

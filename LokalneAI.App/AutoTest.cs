@@ -19,6 +19,13 @@ internal static class AutoTest
         {
             Directory.CreateDirectory(outputDir);
             await viewModel.WhenInitialized;
+            if (options.CdePort is not null)
+            {
+                exitCode = await RunCdeAsync(window, viewModel, options, outputDir);
+                Application.Current.Shutdown(exitCode);
+                return;
+            }
+
             if (options.Harness is not null)
             {
                 exitCode = await RunHarnessAsync(window, viewModel, options, outputDir);
@@ -84,6 +91,49 @@ internal static class AutoTest
         }
 
         Application.Current.Shutdown(exitCode);
+    }
+
+    /// <summary>
+    /// Kontrola obsługi CDE (<c>--cde port</c>): wejście CDE działa na podanym porcie (tylko 127.0.0.1), a okno poza ekranem
+    /// czeka na pytania do zabicia procesu albo przez <c>--czas</c> sekund. Zaraz po starcie i na końcu zapisuje <c>cde.json</c>
+    /// (adres, stan, liczba obsłużonych pytań — bez treści), na końcu także zrzut sekcji. Kod wyjścia 1 = wejście nie wystartowało.
+    /// </summary>
+    private static async Task<int> RunCdeAsync(MainWindow window, MainViewModel viewModel, StartupOptions options, string outputDir)
+    {
+        var service = viewModel.CdeService;
+        var report = Path.Combine(outputDir, "cde.json");
+        void Write(string phase) => File.WriteAllText(report, JsonSerializer.Serialize(new
+        {
+            etap = phase,
+            adres = service.Url,
+            stan = service.StatusText,
+            obsluzone = service.Server?.Handled ?? 0,
+            brama = viewModel.Network.GatewayUrl,
+            liczy = viewModel.Network.ComputeWhereText,
+            pid = Environment.ProcessId,
+        }, new JsonSerializerOptions { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
+
+        Write("start");
+        if (service.Url is null)
+        {
+            return 1;
+        }
+
+        if (options.CdeSeconds is { } seconds and > 0)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(seconds));
+        }
+        else
+        {
+            await Task.Delay(Timeout.Infinite); // do zabicia procesu
+        }
+
+        window.SelectTab("ustawienia");
+        await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+        await Task.Delay(300);
+        window.SavePng(Path.Combine(outputDir, "okno.png"));
+        Write("koniec");
+        return 0;
     }
 
     /// <summary>Kontrola zakładki Code: profil, polecenia po kolei, zrzut i zapis rozmowy.</summary>
