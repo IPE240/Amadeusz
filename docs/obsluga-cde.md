@@ -194,7 +194,8 @@ Błędy mają postać `{"blad": "<zdanie po polsku dla człowieka>", "kod": "<ko
 | 400 | `zle_zapytanie` | brak pola, zły typ, za długie pytanie albo historia, zły `host`, nieznany model albo model w chmurze | tak |
 | 403 | `zabronione` | nagłówek `Origin`, brak `X-LokalneAI-Program`, obcy `Host`, brak/złe/zużyte/przeterminowane wyzwanie, nie da się odszyfrować, okno bez klucza | nie |
 | 404 | `nie_ma` | inna ścieżka albo metoda | nie |
-| 422 | `baza_odmowa` | nie udało się połączyć z bazą tymi poświadczeniami; sprawdzane **przed** modelem (`SELECT current_user` w READ ONLY). Komunikat rozróżnia złe hasło, rolę bez logowania, brak bazy albo praw i serwer, który nie odpowiada. Bez hasła | tak |
+| 422 | `baza_odmowa` | nie udało się połączyć z bazą tymi poświadczeniami; sprawdzane **przed** modelem (`SELECT current_user` w READ ONLY). Komunikat rozróżnia złe hasło, rolę bez logowania, brak bazy albo praw. Bez hasła | tak |
+| 503 | `baza_niedostepna` | serwer bazy nie odpowiada (adres, sieć, wyłączony, zimny start) — po jednym ponowieniu; sprawdzane **przed** modelem. Osobny kod, żeby CDE nie kazało pytającemu zmieniać hasła, gdy baza tylko chwilowo milczy | tak |
 | 429 | `zajete` | za dużo pytań naraz | tak |
 | 503 | `model_niedostepny` | Ollama, brama albo komputer liczący nie odpowiada albo odrzuca zapytanie (np. za duży kontekst); brak modelu do obsługi CDE; ustawienia okna kierują liczenie poza sieć biura (sprawdzane przed bazą); wejście wyłączone w trakcie pytania | tak |
 | 504 | `limit_czasu` | przekroczony `limit_czasu_s` | tak |

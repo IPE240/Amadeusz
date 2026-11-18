@@ -598,7 +598,11 @@ public sealed class CdeServer : IAsyncDisposable
             var check = await _backend.CheckDatabaseAsync(question.Connection, cancellationToken).ConfigureAwait(false);
             if (!check.Ok)
             {
-                return Error(422, "baza_odmowa", question.Connection.Scrub(check.Error ?? "Nie udało się połączyć z bazą."), model);
+                // Serwer, który nie odpowiada, to nie złe hasło: CDE mówi wtedy pytającemu „spróbuj za chwilę”, a nie „zmień hasło”.
+                var reason = question.Connection.Scrub(check.Error ?? "Nie udało się połączyć z bazą.");
+                return check.ServerUnreachable
+                    ? Error(503, "baza_niedostepna", reason, model)
+                    : Error(422, "baza_odmowa", reason, model);
             }
 
             // 4. Sesja harnessu: profil cde, SQL tylko do odczytu, bez internetu, bez zgód na zmiany.

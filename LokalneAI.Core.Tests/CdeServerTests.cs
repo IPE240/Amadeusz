@@ -657,6 +657,21 @@ public sealed class CdeServerTests
     }
 
     [Fact]
+    public async Task BazaNieOdpowiada_503BazaNiedostepnaPrzedModelem()
+    {
+        var backend = new FakeBackend(Step.Answer("x"))
+        {
+            Check = _ => new CdeDatabaseCheck(false, "Serwer bazy serwer:5432 nie odpowiada.", ServerUnreachable: true),
+        };
+        await using var fixture = await Fixture.StartAsync(backend);
+        var (status, json, sealedBody) = await fixture.AskAsync(Body());
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, status);
+        Assert.True(sealedBody);
+        Assert.Equal("baza_niedostepna", (string?)json["kod"]);
+        Assert.Equal(0, backend.LlmCalls);
+    }
+
+    [Fact]
     public async Task ModelNiedostepny_503ZPrzyczynaWZdarzeniu()
     {
         var noModels = new FakeBackend { ListError = new LlmUnavailableException("http://127.0.0.1:11435") };
