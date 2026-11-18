@@ -54,7 +54,8 @@ Są dwie części:
      (`mkk`). Profile zaznacza się jak listę wyboru — kilka naraz (niżej). Ma trzy poziomy uprawnień:
      *Tylko czyta*, *Pyta o każdą zmianę* i *Bez pytania (poza kasowaniem)*. Z lewej **panel rozmów** (niżej).
    - **Ustawienia**: gdzie liczyć (ten komputer albo mocniejszy komputer w biurze), modele w chmurze (test),
-     udostępnianie tego komputera innym z tej samej podsieci, podgląd kolejki i parametry czatu.
+     udostępnianie tego komputera innym z tej samej podsieci, obsługa pytań ze strony CDE, podgląd kolejki
+     i parametry czatu.
 
    Lista modeli na górze okna zawiera modele komputera, który liczy, i dodane w Ustawieniach **modele w chmurze**:
    Claude (pomarańczowy), GPT (turkusowy), Gemini (niebieski). Gwiazdka dodaje model do ulubionych, a ulubione są
@@ -118,6 +119,9 @@ a z przełącznikiem `-Skrot` tworzy też skrót na pulpicie. Gdy okno jest otwa
     Code dopiero, gdy jest jego wpis — kto nie ma bazy, nie widzi profilu. Dane z wersji do 0.4 (ustawienia i
     `klucze.json`) program przenosi tu sam przy pierwszym uruchomieniu;
   - udostępnianie: przełącznik, port, limit kontekstu dla innych, otwarcie portu w zaporze;
+  - obsługa CDE (domyślnie wyłączona): strona CDE na tym samym komputerze zadaje pytania umiejętności `cde` przez
+    wejście HTTP tylko na `127.0.0.1` (port 11437) i łączy się z bazą loginem użytkownika CDE. Przełącznik, port,
+    model (tylko lokalny), stan i ostatnie pytania bez treści — [docs/obsluga-cde.md](docs/obsluga-cde.md);
   - kolejkę z przyciskiem „Odrzuć” dla zapytań innych komputerów;
   - polecenie systemowe czatu, temperaturę (Bielik: 0,1), długość kontekstu, zapis historii i adres Ollamy.
 - **Rozmowy w zakładce Code** (panel z lewej, jak w Claude czy ChatGPT): każde polecenie zapisuje rozmowę, a kliknięcie
@@ -193,7 +197,10 @@ Nie zmienia przy tym ustawień ani historii. Dodatkowe przełączniki:
 - `--udostepnij`: brama przyjmuje zapytania „innych komputerów” tylko z 127.0.0.1 (próba bez otwierania portu w sieci);
 - `--port <n>`: port bramy w kontroli (domyślnie dowolny wolny, żeby nie zająć portu otwartego okna);
 - `--ustawienia <plik>`, `--klucze <plik>`: ustawienia i klucze API z innych plików (np. próba listy z modelami
-  w chmurze bez ruszania ustawień użytkownika). Kontrola zapisuje też `lista.png`: rozwiniętą listę modeli.
+  w chmurze bez ruszania ustawień użytkownika). Kontrola zapisuje też `lista.png`: rozwiniętą listę modeli;
+- `--cde <port> [--czas <s>]`: kontrola obsługi CDE — wejście CDE na tym porcie (tylko `127.0.0.1`), `cde.json`
+  z adresem i stanem, czekanie na pytania do zabicia procesu albo przez `--czas` sekund
+  ([docs/obsluga-cde.md](docs/obsluga-cde.md#kontrola-bez-klikania)).
 
 Kod wyjścia: 0 to odpowiedź, 1 to błąd w odpowiedzi, 2 i 3 to wyjątek.
 
@@ -254,6 +261,8 @@ Pełne odpowiedzi lądują w `wyniki\`, który jest poza gitem (są tam godziny 
 - Rola bazy tylko do odczytu dla asystenta (na każdą osobę) i sposób łączenia od użytkownika.
 - Test profilu `tekla` na kopii prawdziwego modelu przez most TeklaBridge (szablony są tylko skompilowane).
 - Próba bramy między dwoma komputerami w biurze (na jednym PC sprawdzona przez `127.0.0.1`).
+- Obsługa CDE na serwerze ODS: nocny test ze stroną CDE (`--cde`), potem włączenie w oknie serwera
+  — [docs/obsluga-cde.md](docs/obsluga-cde.md). Tryb bez okna (usługa Windows) dla serwera, gdy okno przeszkadza.
 - Pierwsza prawdziwa próba modeli w chmurze z kluczem użytkownika (Claude, GPT, Gemini) i odpowiedź na bieżąco
   w czacie — [docs/plan-modele-w-chmurze.md](docs/plan-modele-w-chmurze.md).
 - Ikona w zasobniku i start z Windows dla komputerów, które udostępniają model; dalsze pomysły

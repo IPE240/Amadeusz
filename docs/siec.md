@@ -90,6 +90,10 @@ z nagłówkiem `X-LokalneAI-Program`.
 
 Opis bramy: `GET http://<komputer>:11435/lokalneai/info` zwraca nazwę, kartę, długość kolejki i limit kontekstu.
 
+**Obsługa CDE to nie brama.** Strona CDE na tym samym komputerze pyta umiejętność `cde` przez osobne wejście okna
+(port 11437), które słucha tylko na `127.0.0.1`, także przy włączonym udostępnianiu. Model liczy przez bramę
+(kolejka, „Gdzie liczyć”), ale samo wejście nigdy nie jest widoczne z sieci: [obsluga-cde.md](obsluga-cde.md).
+
 ## Dlaczego tak, a nie inaczej
 
 - **Dlaczego nie samo `OLLAMA_HOST=0.0.0.0`** ([serwer-modelu.md](serwer-modelu.md)). Ollama nie ma haseł ani

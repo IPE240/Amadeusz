@@ -21,8 +21,8 @@ wykonuje. Nic nie wychodzi do internetu. Nazwa repozytorium to Amadeusz, a proje
 | `LokalneAI.Harness.Postgres` | SQL tylko do odczytu dla profilu `cde` (Npgsql 8) |
 | `LokalneAI.Harness.Office` | Word, Excel, Outlook i PowerPoint dla profilu `office` przez COM zainstalowanego Microsoft 365 (późne wiązanie, bez paczek Interop; `OfficeExecutor`, `OfficeOptions`) |
 | `LokalneAI.Harness.Tests` | testy xUnit, uruchamiane na net10.0 i net48 |
-| `LokalneAI.App` | okno `LokalneAI.exe`: zakładki Czat, Code (asystent z uprawnieniami) i Ustawienia (gdzie liczyć, modele w chmurze, udostępnianie, kolejka); lista modeli z ulubionymi; wygląd jak TransmittalMaster (`Theme.xaml`: te same klucze kolorów i stylów, własny pasek tytułu z kartami) |
-| `LokalneAI.Gateway` | brama okna (Kestrel, net10.0): kolejka zapytań, liczenie na innym komputerze, udostępnianie w podsieci ([docs/siec.md](docs/siec.md)) |
+| `LokalneAI.App` | okno `LokalneAI.exe`: zakładki Czat, Code (asystent z uprawnieniami) i Ustawienia (gdzie liczyć, modele w chmurze, udostępnianie, obsługa CDE, kolejka); lista modeli z ulubionymi; wygląd jak TransmittalMaster (`Theme.xaml`: te same klucze kolorów i stylów, własny pasek tytułu z kartami) |
+| `LokalneAI.Gateway` | brama okna (Kestrel, net10.0): kolejka zapytań, liczenie na innym komputerze, udostępnianie w podsieci ([docs/siec.md](docs/siec.md)); wejście „obsługa CDE” (`CdeServer`: pytania strony CDE do profilu `cde`, tylko `127.0.0.1`, [docs/obsluga-cde.md](docs/obsluga-cde.md)) |
 | `LokalneAI.Core`, `LokalneAI.Core.Tests` | klient Ollamy okna i testy (także bramy: `GatewayTests`) |
 | `LokalneAI.Eval` | testy profili z prawdziwym modelem, rozmiar promptu, aktualizacja i przeszukiwanie wiedzy |
 | `LokalneAI.Przyklad.WinForms` | najprostsze osadzenie (WinForms, .NET Framework 4.8) |
@@ -77,6 +77,10 @@ dotnet run --project narzedzia\sprawdz_przyklady -f net10.0-windows   # przykła
 12. **Hasła, loginy i adresy serwerów nigdy w repozytorium.** Dane baz, FTP i SMB trzyma `CredentialVault` w Menedżerze
     poświadczeń Windows (okno: Ustawienia → Menedżer poświadczeń); w kodzie i dokumentacji tylko przykłady (`serwer`, `baza`). `narzedzia\sprawdz_sekrety.ps1` sprawdza commit (hak `.git\hooks\pre-commit`) i całe repozytorium
     (test `SekretyTests`). Nie omijaj go (`--no-verify`); fałszywy alarm popraw we wzorcu, nie w danych.
+13. **Wejście CDE (`CdeServer`) słucha tylko na `127.0.0.1` i nie jest trasą bramy.** Hasło do bazy przychodzi w nim
+    zwykłym HTTP, więc nigdy nie wiąż go z innym adresem i nie dodawaj jego ścieżek do `GatewayServer.Routes`.
+    Hasła, treści pytań, SQL, wyników ani identyfikatora osoby nie zapisuj ani nie wypisuj (zdarzenia, dziennik,
+    komunikaty wyjątków). Tylko profil `cde`, tylko odczyt, tylko model lokalny ([docs/obsluga-cde.md](docs/obsluga-cde.md)).
 
 ## Konwencje
 
@@ -130,6 +134,7 @@ Zasady: [docs/zasady-opisow-dla-ai.md](docs/zasady-opisow-dla-ai.md). W tym repo
 | [docs/zasady-opisow-dla-ai.md](docs/zasady-opisow-dla-ai.md) | programiści | kiedy i co opisywać dla AI |
 | [docs/siec.md](docs/siec.md) | wszyscy | kolejka, liczenie na innym komputerze, udostępnianie w podsieci, bezpieczeństwo |
 | [docs/serwer-modelu.md](docs/serwer-modelu.md) | administrator | Ollama na serwerze w biurze |
+| [docs/obsluga-cde.md](docs/obsluga-cde.md) | administrator, programista CDE | pytania ze strony CDE do Amadeusza: włączenie, bezpieczeństwo, kontrakt HTTP, kontrola bez klikania |
 | [docs/badania/funkcje-aplikacji.md](docs/badania/funkcje-aplikacji.md) | wszyscy | co mają inne aplikacje i harnessy, kolejność dalszych prac |
 | [docs/wybor-modelu.md](docs/wybor-modelu.md) | wszyscy | porównanie modeli |
 | [README.md](README.md) | wszyscy | obsługa okna, instalator, testy |

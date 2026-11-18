@@ -191,6 +191,9 @@ Zapytanie od modelu przechodzi przez kilka zabezpieczeń:
 
 **Rola w bazie musi być tylko do odczytu.** Powyższe warstwy to zabezpieczenie dodatkowe, nie zamiennik uprawnień.
 
+Strona CDE nie osadza biblioteki: pyta okno Amadeusza na tym samym komputerze przez wejście HTTP tylko na `127.0.0.1`,
+które składa taką sesję z poświadczeniami użytkownika CDE — [obsluga-cde.md](obsluga-cde.md).
+
 ## Inny serwer modelu
 
 Zamiast Ollamy może to być dowolny serwer zgodny z API OpenAI (llama.cpp `llama-server`, LM Studio, vLLM):
