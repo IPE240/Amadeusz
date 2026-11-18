@@ -133,6 +133,15 @@ public sealed class NetworkViewModel : ObservableObject
     /// <summary>Karta komputera, który liczy (do statystyk „gdzie liczył”). Null = karta tego PC.</summary>
     public string? RemoteGpu { get; private set; }
 
+    /// <summary>Największy kontekst, jaki przyjmuje komputer liczący (z jego opisu); null = ten komputer albo nie wiadomo.</summary>
+    public int? RemoteMaxContext { get; private set; }
+
+    /// <summary>To okno ma własną, działającą bramę (wie, kto liczy). False: brak bramy albo brama innego okna.</summary>
+    public bool OwnsGateway => _gateway is not null;
+
+    /// <summary>Port, na którym słucha brama tego okna; null = nie słucha.</summary>
+    public int? GatewayPortInUse => _gateway?.Port;
+
     public string RemoteAddress
     {
         get => _remoteAddress;
@@ -398,6 +407,7 @@ public sealed class NetworkViewModel : ObservableObject
 
         RemoteOk = true;
         RemoteGpu = probe.Info.Gpu;
+        RemoteMaxContext = probe.Info.MaxContext;
         RemoteDescription = "✓ " + probe.Info.Describe() + $" · kontekst do {probe.Info.MaxContext}";
         return probe.Info;
     }
@@ -413,6 +423,7 @@ public sealed class NetworkViewModel : ObservableObject
         else
         {
             RemoteGpu = null;
+            RemoteMaxContext = null;
         }
 
         if (_gateway is not null)

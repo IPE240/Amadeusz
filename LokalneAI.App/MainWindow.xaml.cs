@@ -108,6 +108,9 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>Kontrola bez klikania: Ustawienia z rozwiniętą sekcją „Obsługa CDE”.</summary>
+    internal void ShowCdeServiceSection() => OpenSettingsSection(SectionCdeService);
+
     /// <summary>Przechodzi do Ustawień, rozwija sekcję i przewija do niej.</summary>
     private void OpenSettingsSection(Expander section)
     {

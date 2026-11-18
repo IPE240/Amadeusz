@@ -27,6 +27,13 @@
     <Using Include="System.IO" />
   </ItemGroup>
 
+  <!-- Profile obok programu w bin (jak w instalacji i przy Amadeusz.exe w repozytorium): obsługa CDE czyta profil cde
+       wyłącznie z AppContext.BaseDirectory\profile\cde, bez szukania w górę drzewa. Tylko do budowania — paczkę
+       instalacyjną składa zbuduj_instalator.ps1 (bez wiedza\zrodla), więc publikacja ich nie kopiuje. -->
+  <ItemGroup>
+    <None Include="..\profile\**\*" LinkBase="profile" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
+  </ItemGroup>
+
   <!-- Po każdym zbudowaniu (Debug) odświeża Amadeusz.exe w głównym folderze repozytorium. Pomijane przy samej
        publikacji (instalator, ten skrypt) i w buildach projektowych (podpowiedzi edytora). Błąd nie psuje budowania. -->
   <Target Name="OdswiezAmadeusza" AfterTargets="Build"

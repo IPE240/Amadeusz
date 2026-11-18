@@ -78,7 +78,9 @@ dotnet run --project narzedzia\sprawdz_przyklady -f net10.0-windows   # przykła
     poświadczeń Windows (okno: Ustawienia → Menedżer poświadczeń); w kodzie i dokumentacji tylko przykłady (`serwer`, `baza`). `narzedzia\sprawdz_sekrety.ps1` sprawdza commit (hak `.git\hooks\pre-commit`) i całe repozytorium
     (test `SekretyTests`). Nie omijaj go (`--no-verify`); fałszywy alarm popraw we wzorcu, nie w danych.
 13. **Wejście CDE (`CdeServer`) słucha tylko na `127.0.0.1` i nie jest trasą bramy.** Hasło do bazy przychodzi w nim
-    zwykłym HTTP, więc nigdy nie wiąż go z innym adresem i nie dodawaj jego ścieżek do `GatewayServer.Routes`.
+    w treści szyfrowanej kluczem parowania (kontrakt wersja 2, `CdePairing`); nie wracaj do jawnego trybu wersji 1, nigdy
+    nie wiąż wejścia z innym adresem i nie dodawaj jego ścieżek do `GatewayServer.Routes`. Z bazą łącz się przez
+    źródło połączeń na jedno pytanie (`PostgresReadOnlyExecutor.CreateDataSource`), nie `new NpgsqlConnection(tekst)`.
     Hasła, treści pytań, SQL, wyników ani identyfikatora osoby nie zapisuj ani nie wypisuj (zdarzenia, dziennik,
     komunikaty wyjątków). Tylko profil `cde`, tylko odczyt, tylko model lokalny ([docs/obsluga-cde.md](docs/obsluga-cde.md)).
 

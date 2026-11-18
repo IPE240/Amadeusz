@@ -94,9 +94,11 @@ internal static class AutoTest
     }
 
     /// <summary>
-    /// Kontrola obsługi CDE (<c>--cde port</c>): wejście CDE działa na podanym porcie (tylko 127.0.0.1), a okno poza ekranem
-    /// czeka na pytania do zabicia procesu albo przez <c>--czas</c> sekund. Zaraz po starcie i na końcu zapisuje <c>cde.json</c>
-    /// (adres, stan, liczba obsłużonych pytań — bez treści), na końcu także zrzut sekcji. Kod wyjścia 1 = wejście nie wystartowało.
+    /// Kontrola obsługi CDE (<c>--cde port</c>, 0 = dowolny wolny): wejście CDE działa na podanym porcie (tylko 127.0.0.1)
+    /// z kluczem z <c>--klucz-cde</c> (albo zapisanym), a okno poza ekranem czeka na pytania do zabicia procesu albo przez
+    /// <c>--czas</c> sekund. Zaraz po starcie i na końcu zapisuje <c>cde.json</c> (adres, stan, liczba obsłużonych pytań — bez
+    /// treści i bez klucza) i zrzut <c>okno.png</c> z rozwiniętą sekcją „Obsługa CDE”. Kod wyjścia 1 = wejście nie wystartowało
+    /// (zły port, port zajęty, brak klucza).
     /// </summary>
     private static async Task<int> RunCdeAsync(MainWindow window, MainViewModel viewModel, StartupOptions options, string outputDir)
     {
@@ -113,7 +115,16 @@ internal static class AutoTest
             pid = Environment.ProcessId,
         }, new JsonSerializerOptions { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
 
+        async Task Snapshot()
+        {
+            window.ShowCdeServiceSection();
+            await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+            await Task.Delay(300);
+            window.SavePng(Path.Combine(outputDir, "okno.png"));
+        }
+
         Write("start");
+        await Snapshot();
         if (service.Url is null)
         {
             return 1;
@@ -128,10 +139,7 @@ internal static class AutoTest
             await Task.Delay(Timeout.Infinite); // do zabicia procesu
         }
 
-        window.SelectTab("ustawienia");
-        await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
-        await Task.Delay(300);
-        window.SavePng(Path.Combine(outputDir, "okno.png"));
+        await Snapshot();
         Write("koniec");
         return 0;
     }

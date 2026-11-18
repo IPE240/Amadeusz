@@ -63,10 +63,13 @@ public sealed record StartupOptions(string? AutoTestQuestion, string? OutputDir,
     /// <summary><c>--czas 3600</c>: ile sekund kontrola obsługi CDE czeka na pytania; brak = do zabicia procesu.</summary>
     public int? CdeSeconds { get; init; }
 
+    /// <summary><c>--klucz-cde &lt;klucz&gt;</c>: klucz parowania dla kontroli obsługi CDE (tylko z <c>--cde</c>; nic nie zapisuje).</summary>
+    public string? CdeKey { get; init; }
+
     public static StartupOptions Parse(IReadOnlyList<string> args)
     {
         string? question = null, output = null, url = null, model = null, harness = null, connection = null, person = null, roots = null;
-        string? tab = null, computeOn = null, settingsPath = null, keysPath = null, conversations = null;
+        string? tab = null, computeOn = null, settingsPath = null, keysPath = null, conversations = null, cdeKey = null;
         int? port = null, cdePort = null, cdeSeconds = null;
         var expand = false;
         var share = false;
@@ -138,8 +141,12 @@ public sealed record StartupOptions(string? AutoTestQuestion, string? OutputDir,
                     i++;
                     break;
                 case "--cde":
-                    cdePort = int.TryParse(value, out var cde) ? cde : null;
+                    cdePort = int.TryParse(value, out var cde) ? cde : -1; // -1 = zły port: kontrola kończy się kodem 1
                     question ??= "-"; // kontrola bez pytania w czacie
+                    i++;
+                    break;
+                case "--klucz-cde":
+                    cdeKey = value;
                     i++;
                     break;
                 case "--czas":
@@ -164,6 +171,7 @@ public sealed record StartupOptions(string? AutoTestQuestion, string? OutputDir,
             KeysPath = keysPath,
             CdePort = cdePort,
             CdeSeconds = cdeSeconds,
+            CdeKey = cdePort is null ? null : cdeKey,
         };
     }
 }

@@ -566,6 +566,40 @@
                                                   SelectedValuePath="Value" SelectedValue="{Binding CdeService.SelectedModel}"
                                                   ToolTip="Tylko modele lokalne. „Ten sam co w oknie”: gdy w oknie jest model w chmurze, obsługa CDE liczy modelem domyślnym biura." />
                                     </WrapPanel>
+                                    <WrapPanel Margin="0,8,0,0">
+                                        <TextBlock Text="Klucz parowania" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <TextBox Width="340" IsReadOnly="True" Text="{Binding CdeService.KeyDisplay, Mode=OneWay}" FontFamily="Consolas"
+                                                 ToolTip="Ten sam klucz wklej na serwerze CDE do CDE_AMADEUSZ_KLUCZ (plik .env). Bez niego strona CDE nie zapyta Amadeusza." />
+                                        <Button Content="{Binding CdeService.ShowKeyLabel}" Command="{Binding CdeService.ToggleKeyCommand}" Margin="8,0,0,0" />
+                                        <Button Content="Kopiuj" Command="{Binding CdeService.CopyKeyCommand}" Margin="8,0,0,0"
+                                                ToolTip="Kopiuje klucz do schowka — wklej go na serwerze CDE do CDE_AMADEUSZ_KLUCZ" />
+                                        <Button Content="Wygeneruj nowy" Command="{Binding CdeService.RegenerateKeyCommand}" Margin="8,0,0,0"
+                                                ToolTip="Nowy klucz; stary przestaje działać od razu (trzeba go podmienić na serwerze CDE)" />
+                                    </WrapPanel>
+                                    <TextBlock Style="{StaticResource Note}" Margin="0,4,0,0"
+                                               Text="Klucz powstaje przy pierwszym włączeniu; wklej go na serwerze CDE do CDE_AMADEUSZ_KLUCZ. Z wejścia korzysta tylko program, który zna klucz — treść pytań i odpowiedzi jest szyfrowana." />
+                                    <TextBlock Text="{Binding CdeService.ComputeText}" TextWrapping="Wrap" Margin="0,8,0,0" Foreground="{StaticResource TextBrush}">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding CdeService.ComputeText}" Value="">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                    <TextBlock Text="{Binding CdeService.LastError}" TextWrapping="Wrap" Margin="0,8,0,0" Foreground="{StaticResource BadBrush}">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding CdeService.LastError}" Value="">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
                                     <ItemsControl ItemsSource="{Binding CdeService.Activity}" Margin="0,8,0,0" MaxHeight="120">
                                         <ItemsControl.Template>
                                             <ControlTemplate>
@@ -581,7 +615,7 @@
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
                                     <TextBlock Style="{StaticResource Note}" Margin="0,8,0,0"
-                                               Text="Strona CDE na tym komputerze pyta Amadeusza umiejętnością cde (SQL tylko do odczytu). Do bazy łączy się loginem i hasłem użytkownika zalogowanego do CDE, przysłanymi w pytaniu — Amadeusz nie ma tu własnych uprawnień i niczego nie zapamiętuje. Z sieci tego portu nie widać. Liczy tylko model lokalny (przez kolejkę i „Gdzie liczyć”). Tu widać tylko czas, pytającego, model i wynik — bez treści pytań i odpowiedzi." />
+                                               Text="Strona CDE na tym komputerze pyta Amadeusza umiejętnością cde (SQL tylko do odczytu). Do bazy łączy się loginem i hasłem użytkownika zalogowanego do CDE, przysłanymi w pytaniu — Amadeusz nie ma tu własnych uprawnień i niczego nie zapamiętuje. Z sieci tego portu nie widać. Liczy tylko model lokalny, przez kolejkę i „Gdzie liczyć”: gdy liczy inny komputer, pytania i wyniki z bazy idą do niego po sieci biura zwykłym HTTP, a on musi przyjmować kontekst co najmniej 16384. Tu widać tylko czas, pytającego, model, wynik i przyczynę błędu modelu — bez treści pytań i odpowiedzi." />
                                 </StackPanel>
                             </Expander>
 

@@ -116,8 +116,20 @@ public sealed class MainViewModel : ObservableObject
         Cloud = new CloudViewModel(_settings, _keys, RebuildModels, SaveSettings);
         // Obsługa CDE liczy przez bramę okna (kolejka, „Gdzie liczyć”) — adres czytany przy każdym pytaniu.
         _cdeBackend = new LokalneAI.Gateway.CdeBackend(() => _client.BaseUrl);
-        CdeService = new CdeServiceViewModel(_settings, SaveSettings, CompleteCdeOptions, _cdeBackend,
-            options.CdePort is not null ? true : null, options.CdePort);
+        // Klucz parowania: zaszyfrowany kontem Windows w klucze.json (jak klucze API). Kontrola bez klikania bierze go
+        // z --klucz-cde albo czyta zapisany, ale nigdy nic nie zapisuje.
+        var cdeKeys = options.IsAutoTest
+            ? new CdeKeyStorage(() => options.CdeKey ?? _keys.Get(CdePairingKeyName), null)
+            : new CdeKeyStorage(() => _keys.Get(CdePairingKeyName), key => _keys.Set(CdePairingKeyName, key));
+        CdeService = new CdeServiceViewModel(_settings, SaveSettings, CompleteCdeOptions, _cdeBackend, cdeKeys,
+            () => Network.GatewayPortInUse, DescribeCdeCompute, options.CdePort is not null ? true : null, options.CdePort);
+        Network.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(NetworkViewModel.ComputeWhereText))
+            {
+                CdeService.RefreshComputeNote();
+            }
+        };
         Credentials = new CredentialsViewModel(new CredentialVault(), _settings, _keys, SaveSettings);
         WorkProfiles = new WorkProfilesViewModel(_settings, SaveSettings, ProfilesFolder.Find());
         if (_settingsStore.LoadError is { } loadError)
@@ -830,15 +842,35 @@ public sealed class MainViewModel : ObservableObject
     /// </summary>
     private LokalneAI.Gateway.CdeServiceOptions CompleteCdeOptions(LokalneAI.Gateway.CdeServiceOptions options) => options with
     {
-        ProfileFolder = Path.Combine(ProfilesFolder.Find(), "cde"),
+        // Tylko profil z folderu programu — bez szukania w górę drzewa folderów (obsługa CDE dostaje hasła do bazy).
+        ProfileFolder = Path.Combine(AppContext.BaseDirectory, "profile", "cde"),
         // Czytane przy każdym pytaniu (wątek w tle): same napisy z ustawień, bez obiektów okna.
         DefaultModel = () => _settings.CdeServiceModel ?? (_settings.ModelProvider is null ? _settings.Model : null),
         FallbackModel = AppSettings.DefaultModel,
-        ComputerName = () => Network.ComputerName,
+        // Gdy brama okna nie działa (albo jest cudza), nie wiadomo, kto naprawdę liczy — wtedy „liczyl”: null.
+        ComputerName = () => Network.OwnsGateway ? Network.ComputerName : null,
         Version = typeof(MainViewModel).Assembly.GetName().Version?.ToString(3) ?? "?",
         ContextLength = Math.Max(16384, ContextLength),
         Temperature = AppSettings.DefaultTemperature,
     };
+
+    /// <summary>Nazwa klucza parowania obsługi CDE w <see cref="CloudKeyStore"/>.</summary>
+    private const string CdePairingKeyName = "cde-parowanie";
+
+    /// <summary>Zdanie do sekcji „Obsługa CDE” o komputerze, który liczy; null = ten komputer.</summary>
+    private string? DescribeCdeCompute()
+    {
+        if (!Network.IsRemote)
+        {
+            return null;
+        }
+
+        var text = $"Liczy {Network.ComputerName}: pytania z CDE i wyniki z bazy (np. godziny pytającego) idą tam po sieci biura zwykłym HTTP, "
+                   + "a właściciel tamtego komputera widzi w kolejce „CDE: login”.";
+        return Network.RemoteMaxContext is { } max && max < 16384
+            ? text + $" UWAGA: {Network.ComputerName} przyjmuje kontekst tylko do {max} — obsługa CDE potrzebuje 16384 (ustawia to właściciel w „Udostępnianie”)."
+            : text + " Tamten komputer musi przyjmować kontekst co najmniej 16384.";
+    }
 
     internal static bool TryParseTemperature(string? text, out double value)
     {

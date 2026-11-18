@@ -120,8 +120,9 @@ a z przełącznikiem `-Skrot` tworzy też skrót na pulpicie. Gdy okno jest otwa
     `klucze.json`) program przenosi tu sam przy pierwszym uruchomieniu;
   - udostępnianie: przełącznik, port, limit kontekstu dla innych, otwarcie portu w zaporze;
   - obsługa CDE (domyślnie wyłączona): strona CDE na tym samym komputerze zadaje pytania umiejętności `cde` przez
-    wejście HTTP tylko na `127.0.0.1` (port 11437) i łączy się z bazą loginem użytkownika CDE. Przełącznik, port,
-    model (tylko lokalny), stan i ostatnie pytania bez treści — [docs/obsluga-cde.md](docs/obsluga-cde.md);
+    wejście HTTP tylko na `127.0.0.1` (port 11437), sparowane kluczem (CDE wkleja go do `CDE_AMADEUSZ_KLUCZ`, treść jest
+    szyfrowana), i łączy się z bazą loginem użytkownika CDE. Przełącznik, port, model (tylko lokalny), klucz („Kopiuj”,
+    „Wygeneruj nowy”), stan, ostatni błąd modelu i ostatnie pytania bez treści — [docs/obsluga-cde.md](docs/obsluga-cde.md);
   - kolejkę z przyciskiem „Odrzuć” dla zapytań innych komputerów;
   - polecenie systemowe czatu, temperaturę (Bielik: 0,1), długość kontekstu, zapis historii i adres Ollamy.
 - **Rozmowy w zakładce Code** (panel z lewej, jak w Claude czy ChatGPT): każde polecenie zapisuje rozmowę, a kliknięcie
@@ -198,8 +199,9 @@ Nie zmienia przy tym ustawień ani historii. Dodatkowe przełączniki:
 - `--port <n>`: port bramy w kontroli (domyślnie dowolny wolny, żeby nie zająć portu otwartego okna);
 - `--ustawienia <plik>`, `--klucze <plik>`: ustawienia i klucze API z innych plików (np. próba listy z modelami
   w chmurze bez ruszania ustawień użytkownika). Kontrola zapisuje też `lista.png`: rozwiniętą listę modeli;
-- `--cde <port> [--czas <s>]`: kontrola obsługi CDE — wejście CDE na tym porcie (tylko `127.0.0.1`), `cde.json`
-  z adresem i stanem, czekanie na pytania do zabicia procesu albo przez `--czas` sekund
+- `--cde <port> --klucz-cde <klucz> [--czas <s>]`: kontrola obsługi CDE — wejście CDE na tym porcie (tylko
+  `127.0.0.1`) z kluczem parowania tylko na to uruchomienie, `cde.json` z adresem i stanem, `okno.png` z sekcją,
+  czekanie na pytania do zabicia procesu albo przez `--czas` sekund
   ([docs/obsluga-cde.md](docs/obsluga-cde.md#kontrola-bez-klikania)).
 
 Kod wyjścia: 0 to odpowiedź, 1 to błąd w odpowiedzi, 2 i 3 to wyjątek.
