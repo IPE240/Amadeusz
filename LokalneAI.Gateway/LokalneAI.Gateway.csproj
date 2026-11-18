@@ -6,6 +6,8 @@
     - Przekazuje je do Ollamy na tym PC albo do bramy na innym komputerze (mocniejsza karta).
     - Przepuszcza tylko liczenie i odczyt listy modeli; pobieranie i kasowanie modeli zostaje zablokowane.
     Serwer HTTP to Kestrel z ASP.NET Core: nie wymaga praw administratora ani rezerwacji adresu (netsh urlacl).
+    Tu jest też wejście „obsługa CDE” (CdeServer): osobny port tylko na 127.0.0.1, przez który strona CDE na tym samym
+    komputerze zadaje pytania harnessowi z profilem cde. Stąd referencje do LokalneAI.Harness i .Postgres.
   -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -20,6 +22,11 @@
 
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\LokalneAI.Harness\LokalneAI.Harness.csproj" />
+    <ProjectReference Include="..\LokalneAI.Harness.Postgres\LokalneAI.Harness.Postgres.csproj" />
   </ItemGroup>
 
   <ItemGroup>
