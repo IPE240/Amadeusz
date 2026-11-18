@@ -79,6 +79,11 @@ dotnet run --project narzedzia\sprawdz_przyklady -f net10.0-windows   # przykła
 12. **Hasła, loginy i adresy serwerów nigdy w repozytorium.** Dane baz, FTP i SMB trzyma `CredentialVault` w Menedżerze
     poświadczeń Windows (okno: Ustawienia → Menedżer poświadczeń); w kodzie i dokumentacji tylko przykłady (`serwer`, `baza`). `narzedzia\sprawdz_sekrety.ps1` sprawdza commit (hak `.git\hooks\pre-commit`) i całe repozytorium
     (test `SekretyTests`). Nie omijaj go (`--no-verify`); fałszywy alarm popraw we wzorcu, nie w danych.
+13. **Wtyczka CDE zależy od bibliotek i dwóch umiejętności.** Strona CDE odpowiada na pytania programem `CdeAmadeusz.exe`
+    z repozytorium CDE (`wtyczki\amadeusz\`), który osadza `LokalneAI.Harness` i `LokalneAI.Harness.Postgres` oraz umiejętności
+    `cde` i `formatowanie`. Zanim zmienisz publiczne API tych bibliotek, `ChartSpec`, profil `cde` albo `formatowanie`,
+    przeczytaj [docs/wtyczka-cde.md](docs/wtyczka-cde.md) i sprawdź wtyczkę jej skryptem `testuj.ps1`. Do programu Amadeusz
+    nie dodawaj kodu dla CDE (serwera, portu, trybu obsługi) — decyzja użytkownika z 2026-11-18.
 
 ## Konwencje
 
@@ -137,7 +142,8 @@ Zasady: [docs/zasady-opisow-dla-ai.md](docs/zasady-opisow-dla-ai.md). W tym repo
   w `profile\formatowanie\system.md` (test `ChartSpecTests` sprawdza, że opisuje każde pole i że przykład się czyta) i rysowanie
   w `ChartView` (`LokalneAI.Harness.Wpf`). Nowa opcja = wszystkie trzy. Zakładka Czat bierze `system.md` tej umiejętności
   bezpośrednio (`MainViewModel.FormattingRules`). Sortowanie i odwrócenie kolejności są zrobione już w `Parse` — `Labels` i `Series`
-  są w kolejności rysowania, więc „Kopiuj do Excela” też daje posortowane dane.
+  są w kolejności rysowania, więc „Kopiuj do Excela” też daje posortowane dane. Czwarte miejsce jest poza tym repozytorium: strona CDE rysuje
+  te same wykresy własnym kodem ([docs/wtyczka-cde.md](docs/wtyczka-cde.md)) — nowy rodzaj wykresu trzeba tam zgłosić.
 
 ## Dokumentacja
 
@@ -149,6 +155,7 @@ Zasady: [docs/zasady-opisow-dla-ai.md](docs/zasady-opisow-dla-ai.md). W tym repo
 | [docs/wiedza-dla-modeli.md](docs/wiedza-dla-modeli.md) | wszyscy | gdzie wkładać dokumentację dla lokalnych modeli i jak ją pisać |
 | [docs/zasady-opisow-dla-ai.md](docs/zasady-opisow-dla-ai.md) | programiści | kiedy i co opisywać dla AI |
 | [docs/siec.md](docs/siec.md) | wszyscy | kolejka, liczenie na innym komputerze, udostępnianie w podsieci, bezpieczeństwo |
+| [docs/wtyczka-cde.md](docs/wtyczka-cde.md) | agenci AI, programiści | od czego zależy wtyczka strony CDE (repozytorium CDE) i jak ją sprawdzić po zmianie bibliotek, profili albo wykresów |
 | [docs/serwer-modelu.md](docs/serwer-modelu.md) | administrator | Ollama na serwerze w biurze |
 | [docs/badania/funkcje-aplikacji.md](docs/badania/funkcje-aplikacji.md) | wszyscy | co mają inne aplikacje i harnessy, kolejność dalszych prac |
 | [docs/wybor-modelu.md](docs/wybor-modelu.md) | wszyscy | porównanie modeli |
