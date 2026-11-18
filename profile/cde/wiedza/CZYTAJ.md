@@ -3,7 +3,8 @@
 Ten plik jest dla ludzi: model go nie widzi.
 
 Tu leżą notatki, które asystent bazy CDE przeszukuje narzędziem `szukaj_wiedzy`, gdy pisze SQL: godziny, projekty
-i fazy, czynności, stal i listy materiałowe, stan danych.
+i fazy, czynności, stal i listy materiałowe, stan danych, a także gdy ktoś pyta, gdzie coś jest na stronie CDE
+(`strona_cde.md` — do pytań z okienka na stronie CDE; poprawiaj ją, gdy zmienią się nazwy stron).
 
 - Opis tabel i kolumn pobiera się sam z repozytorium CDE (`zrodla.json`, przycisk „Źródła wiedzy…”) do `zrodla\`.
   Poprawki wprowadza się w repozytorium CDE, bo `zrodla\` nadpisuje się przy aktualizacji.
