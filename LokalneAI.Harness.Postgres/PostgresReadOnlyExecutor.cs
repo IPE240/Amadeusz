@@ -26,6 +26,14 @@ namespace LokalneAI.Harness.Postgres
 
         /// <summary>Nazwa argumentu z zapytaniem.</summary>
         public string SqlArgument { get; set; } = "sql";
+
+        /// <summary>
+        /// Źródło połączeń zamiast <see cref="ConnectionString"/> (wtedy tekst połączenia jest pomijany). Zbuduj je przez
+        /// <see cref="PostgresReadOnlyExecutor.CreateDataSource"/> i zwolnij (<c>Dispose</c>), gdy wykonawca nie jest już potrzebny —
+        /// wykonawca go nie zwalnia. Po co: <c>new NpgsqlConnection(tekst)</c> zapamiętuje tekst połączenia (z hasłem) w statycznym
+        /// słowniku Npgsql do końca procesu, także bez puli; źródło zbudowane jawnie znika razem z hasłem po zwolnieniu.
+        /// </summary>
+        public NpgsqlDataSource DataSource { get; set; }
     }
 
     /// <summary>Wynik zapytania: kolumny i wiersze.</summary>
@@ -125,21 +133,48 @@ namespace LokalneAI.Harness.Postgres
         public PostgresReadOnlyExecutor(PostgresReadOnlyOptions options)
         {
             _options = options ?? throw new ArgumentNullException(nameof(options));
+            _dataSource = _options.DataSource;
+            if (_dataSource != null)
+            {
+                return;
+            }
+
             if (string.IsNullOrWhiteSpace(_options.ConnectionString))
             {
                 throw new ArgumentException("Brak danych połączenia z bazą.", nameof(options));
             }
 
-            // Trzecia warstwa: KAŻDA transakcja na tym połączeniu jest domyślnie tylko do odczytu — także po
-            // ewentualnym przemyconym COMMIT. Do tego limit czasu na poziomie sesji.
-            var builder = new NpgsqlConnectionStringBuilder(_options.ConnectionString);
-            var extra = "-c default_transaction_read_only=on -c statement_timeout="
-                + ((int)_options.StatementTimeout.TotalMilliseconds).ToString(CultureInfo.InvariantCulture);
-            builder.Options = string.IsNullOrWhiteSpace(builder.Options) ? extra : builder.Options + " " + extra;
-            _connectionString = builder.ConnectionString;
+            _connectionString = ReadOnlyConnectionString(_options.ConnectionString, _options.StatementTimeout);
         }
 
         private readonly string _connectionString;
+        private readonly NpgsqlDataSource _dataSource;
+
+        /// <summary>
+        /// Źródło połączeń tylko do odczytu dla <see cref="PostgresReadOnlyOptions.DataSource"/>: te same ustawienia sesji co przy
+        /// tekście połączenia (<c>default_transaction_read_only</c>, <c>statement_timeout</c>), bez wpisu w statycznym słowniku Npgsql.
+        /// Wywołujący zwalnia je (<c>Dispose</c>).
+        /// </summary>
+        public static NpgsqlDataSource CreateDataSource(string connectionString, TimeSpan statementTimeout)
+        {
+            if (string.IsNullOrWhiteSpace(connectionString))
+            {
+                throw new ArgumentException("Brak danych połączenia z bazą.", nameof(connectionString));
+            }
+
+            return new NpgsqlDataSourceBuilder(ReadOnlyConnectionString(connectionString, statementTimeout)).Build();
+        }
+
+        private static string ReadOnlyConnectionString(string connectionString, TimeSpan statementTimeout)
+        {
+            // Trzecia warstwa: KAŻDA transakcja na tym połączeniu jest domyślnie tylko do odczytu — także po
+            // ewentualnym przemyconym COMMIT. Do tego limit czasu na poziomie sesji.
+            var builder = new NpgsqlConnectionStringBuilder(connectionString);
+            var extra = "-c default_transaction_read_only=on -c statement_timeout="
+                + ((int)statementTimeout.TotalMilliseconds).ToString(CultureInfo.InvariantCulture);
+            builder.Options = string.IsNullOrWhiteSpace(builder.Options) ? extra : builder.Options + " " + extra;
+            return builder.ConnectionString;
+        }
 
         /// <inheritdoc/>
         public async Task<ToolResult> ExecuteAsync(ToolCall call, CancellationToken cancellationToken)
@@ -189,9 +224,13 @@ namespace LokalneAI.Harness.Postgres
             }
             catch (Exception e) when (IsTransient(e) && !cancellationToken.IsCancellationRequested)
             {
-                using (var stale = new NpgsqlConnection(_connectionString))
+                // Własne źródło połączeń (DataSource) czyści jego właściciel; tu ponawiamy tylko zapytanie.
+                if (_dataSource == null)
                 {
-                    NpgsqlConnection.ClearPool(stale);
+                    using (var stale = new NpgsqlConnection(_connectionString))
+                    {
+                        NpgsqlConnection.ClearPool(stale);
+                    }
                 }
 
                 await Task.Delay(1000, cancellationToken).ConfigureAwait(false);
@@ -204,7 +243,7 @@ namespace LokalneAI.Harness.Postgres
 
         private async Task<QueryResult> QueryOnceAsync(string sql, int maxRows, CancellationToken cancellationToken)
         {
-            using (var connection = new NpgsqlConnection(_connectionString))
+            using (var connection = _dataSource != null ? _dataSource.CreateConnection() : new NpgsqlConnection(_connectionString))
             {
                 await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
                 using (var transaction = connection.BeginTransaction())

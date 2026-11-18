@@ -460,7 +460,7 @@ Na koniec, jeśli działa Ollama: `LokalneAI.Eval test` (sekcja 10). Do prób ca
 | | `NumberGuard` | czy liczby w odpowiedzi są w wynikach narzędzi |
 | `LokalneAI.Harness.Wpf` | `HarnessPanel` | panel rozmowy: `SessionFactory`, `ConfirmMutationAsync`, `SendAsync`, `NewSession`, `TurnCompleted`; do zapisywanych rozmów: `ResetSession` (nowa sesja, wpisy zostają), `LoadEntries`, `AddInfo`, `TurnEnded`, `NewSessionClicked`, `NewSessionText`, `IsBusy`, `FocusInput` |
 | | `PanelEntry`, `PanelEntryKind` | wpisy rozmowy w panelu |
-| `LokalneAI.Harness.Postgres` | `PostgresReadOnlyExecutor`, `PostgresReadOnlyOptions` | SQL tylko do odczytu (profil `cde`) |
+| `LokalneAI.Harness.Postgres` | `PostgresReadOnlyExecutor`, `PostgresReadOnlyOptions` | SQL tylko do odczytu (profil `cde`); `ConnectionString` albo `DataSource` z `PostgresReadOnlyExecutor.CreateDataSource` — gdy hasło nie może zostać w pamięci procesu (`new NpgsqlConnection(tekst)` zapamiętuje tekst połączenia w statycznym słowniku Npgsql do końca procesu, także bez puli; źródło zwolnione przez `Dispose` znika) |
 | | `QueryResult` | wynik zapytania |
 | `LokalneAI.Harness.Office` | `OfficeExecutor`, `OfficeOptions` | Word, Excel, PowerPoint, Outlook przez COM (profil `office`): `AllowedRoots`, `WorkingFolder`, `ShowAfterEdit`, `Timeout`; `InstalledSummary()`, `IsOfficeInstalled()` |
 | | `OfficeException` | błąd Office’a z komunikatem po polsku dla modelu (wyjątek COM w `InnerException`) |
