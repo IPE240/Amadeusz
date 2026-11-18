@@ -150,9 +150,10 @@ a z przełącznikiem `-Skrot` tworzy też skrót na pulpicie. Gdy okno jest otwa
   wszystkich, a `szukaj_wiedzy` szuka w wiedzy każdego z nich. Obowiązują **najostrzejsze** zasady: chmura tylko
   u dostawcy dozwolonego we wszystkich (z `cde` — tylko Claude, z `mkk` — tylko modele lokalne), internet tylko gdy
   pozwalają wszystkie (`cde` wyłącza go całej rozmowie). `pliki` przy `komputer` wypadają (`komputer` ma wszystkie
-  ich polecenia). Polecenie systemowe to suma profili (np. `tekla` ~8 tys. tokenów, `cde` ~4 tys.), a zakładka Code
-  i tak liczy z kontekstem co najmniej 16384; przy trzech i więcej profilach ustaw 32768 (Ustawienia → Czat), a mały
-  model gorzej wybiera narzędzie spośród wielu.
+  ich polecenia). Polecenie systemowe to suma profili (np. `tekla` ~8 tys. tokenów, `cde` ~10 tys. po przeglądzie
+  z 2026-11-18), a zakładka Code i tak liczy z kontekstem co najmniej 16384; przy trzech i więcej profilach albo przy `cde`
+  razem z drugą dużą umiejętnością (np. `tekla`) ustaw 32768 (Ustawienia → Czat), a mały model gorzej wybiera narzędzie
+  spośród wielu.
 - Pasek na dole pokazuje, który komputer liczy (albo chmurę dostawcy, w jego kolorze), i stan kolejki.
 - Model w chmurze w czacie odpowiada od razu całym tekstem (bez pisania na bieżąco). W zakładce Code pasek pod
   nagłówkiem mówi, dokąd idą dane, a gdy profil nie pozwala na wybrany model — ostrzega na czerwono.
