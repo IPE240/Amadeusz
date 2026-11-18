@@ -164,6 +164,13 @@ internal sealed class CdeQuestion
             return "Pola „polaczenie.host”, „baza”, „uzytkownik” i „haslo” nie mogą być puste.";
         }
 
+        // Jeden serwer po nazwie albo IP: bez listy hostów (przecinek), gniazda uniksowego i ścieżki (ukośniki) i białych znaków.
+        host = host.Trim();
+        if (host.Any(c => c is ',' or '/' or '\\' || char.IsWhiteSpace(c) || char.IsControl(c)))
+        {
+            return "Pole „polaczenie.host” musi być jedną nazwą albo adresem IP serwera (bez przecinków, ukośników i spacji).";
+        }
+
         if (!value.TryGetProperty("port", out var portValue) || portValue.ValueKind != JsonValueKind.Number
             || !portValue.TryGetInt32(out var port) || port is < 1 or > 65535)
         {

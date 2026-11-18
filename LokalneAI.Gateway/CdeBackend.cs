@@ -70,15 +70,31 @@ public sealed class CdeBackend : ICdeBackend, IDisposable
         }
     }
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Sprawdzenie bazy z jednym ponowieniem po 1 s, gdy serwer nie odpowiedział (zimny start bazy CDE, zerwane połączenie —
+    /// zmierzone na żywo: pierwsze pytanie po długiej przerwie). Odmowa serwera (hasło, rola, prawa) nie jest ponawiana.
+    /// </summary>
     public async Task<CdeDatabaseCheck> CheckDatabaseAsync(CdeConnection connection, CancellationToken cancellationToken)
+    {
+        var first = await CheckOnceAsync(connection, cancellationToken).ConfigureAwait(false);
+        if (first.Ok || !first.ServerUnreachable)
+        {
+            return first;
+        }
+
+        await Task.Delay(1000, cancellationToken).ConfigureAwait(false);
+        return await CheckOnceAsync(connection, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<CdeDatabaseCheck> CheckOnceAsync(CdeConnection connection, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(connection);
         var where = connection.Host + ":" + connection.Port;
         try
         {
-            await using var db = new NpgsqlConnection(connection.BuildConnectionString(ConnectTimeout));
-            await db.OpenAsync(cancellationToken).ConfigureAwait(false);
+            // Źródło połączeń na to jedno sprawdzenie (nie new NpgsqlConnection(tekst) — patrz CdeConnection.BuildConnectionString).
+            await using var source = PostgresReadOnlyExecutor.CreateDataSource(connection.BuildConnectionString(ConnectTimeout), StatementTimeout);
+            await using var db = await source.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
             await using var transaction = await db.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
             await using (var readOnly = new NpgsqlCommand("SET TRANSACTION READ ONLY", db, transaction))
             {
@@ -124,15 +140,19 @@ public sealed class CdeBackend : ICdeBackend, IDisposable
         }
     }
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Wykonawca SQL tylko do odczytu na własnym źródle połączeń; zwrócony obiekt jest <see cref="IDisposable"/> —
+    /// <see cref="CdeServer"/> zwalnia go po pytaniu i razem z nim źródło z hasłem.
+    /// </summary>
     public IToolExecutor CreateExecutor(CdeConnection connection)
     {
         ArgumentNullException.ThrowIfNull(connection);
-        return new PostgresReadOnlyExecutor(new PostgresReadOnlyOptions
+        var source = PostgresReadOnlyExecutor.CreateDataSource(connection.BuildConnectionString(ConnectTimeout), StatementTimeout);
+        return new OwnedSourceExecutor(new PostgresReadOnlyExecutor(new PostgresReadOnlyOptions
         {
-            ConnectionString = connection.BuildConnectionString(ConnectTimeout),
+            DataSource = source,
             StatementTimeout = StatementTimeout,
-        });
+        }), source);
     }
 
     /// <inheritdoc/>
@@ -153,6 +173,14 @@ public sealed class CdeBackend : ICdeBackend, IDisposable
 
     /// <summary>Zamyka klienta HTTP listy modeli.</summary>
     public void Dispose() => _http.Dispose();
+
+    /// <summary>Wykonawca z własnym źródłem połączeń, zwalnianym razem z nim.</summary>
+    private sealed class OwnedSourceExecutor(IToolExecutor inner, NpgsqlDataSource source) : IToolExecutor, IDisposable
+    {
+        public Task<ToolResult> ExecuteAsync(ToolCall call, CancellationToken cancellationToken) => inner.ExecuteAsync(call, cancellationToken);
+
+        public void Dispose() => source.Dispose();
+    }
 
     private string BaseUrl()
     {

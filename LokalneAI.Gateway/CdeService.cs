@@ -20,7 +20,7 @@ public sealed record CdeServiceOptions
     /// <summary>Ile pytań naraz; kolejne dostają 429 <c>zajete</c>.</summary>
     public int MaxParallel { get; init; } = 4;
 
-    /// <summary>Folder profilu <c>cde</c> (wczytywany przy każdym pytaniu — świeża wiedza).</summary>
+    /// <summary>Folder profilu <c>cde</c> (wczytywany przy każdym pytaniu — świeża wiedza). Okno podaje <c>profile\cde</c> obok programu.</summary>
     public string ProfileFolder { get; init; } = "";
 
     /// <summary>
@@ -32,8 +32,17 @@ public sealed record CdeServiceOptions
     /// <summary>Model lokalny „na wszelki wypadek”, gdy <see cref="DefaultModel"/> nic nie daje (używany tylko, jeśli jest na liście modeli).</summary>
     public string? FallbackModel { get; init; }
 
-    /// <summary>Który komputer liczy (pole <c>liczyl</c>), np. nazwa tego PC albo komputera z „Gdzie liczyć”.</summary>
-    public Func<string>? ComputerName { get; init; }
+    /// <summary>
+    /// Który komputer liczy (pole <c>liczyl</c>), np. nazwa tego PC albo komputera z „Gdzie liczyć”; wynik null = nie wiadomo
+    /// (brama okna nie działa). Brak funkcji = nazwa tego komputera.
+    /// </summary>
+    public Func<string?>? ComputerName { get; init; }
+
+    /// <summary>
+    /// Klucz parowania (32 bajty) czytany przy każdym zapytaniu, więc „Wygeneruj nowy” działa od razu. Null albo wynik null =
+    /// brak klucza: wejście nie wydaje wyzwań i odrzuca pytania (403).
+    /// </summary>
+    public Func<byte[]?>? PairingKey { get; init; }
 
     /// <summary>Wersja programu (pole <c>wersja</c> w <c>/lokalneai/cde/info</c>).</summary>
     public string Version { get; init; } = "?";
@@ -58,8 +67,9 @@ public sealed record CdeServiceOptions
 }
 
 /// <summary>
-/// Dane połączenia z bazą CDE przysłane w zapytaniu: poświadczenia użytkownika zalogowanego do CDE. Żyją tylko w pamięci,
-/// na czas jednego zapytania. <see cref="ToString"/> nie pokazuje hasła.
+/// Dane połączenia z bazą CDE przysłane w zapytaniu: poświadczenia użytkownika zalogowanego do CDE. Program nie trzyma ich
+/// w żadnej strukturze po pytaniu (źródło połączeń jest zwalniane); kopie w pamięci znikają przy odśmiecaniu.
+/// <see cref="ToString"/> nie pokazuje hasła.
 /// </summary>
 public sealed class CdeConnection
 {
@@ -89,8 +99,9 @@ public sealed class CdeConnection
     public string Password { get; }
 
     /// <summary>
-    /// Tekst połączenia dla Npgsql, zbudowany przez <see cref="NpgsqlConnectionStringBuilder"/> (nie sklejany): bez puli
-    /// połączeń (po zapytaniu w pamięci nie zostaje połączenie z hasłem), z limitami czasu.
+    /// Tekst połączenia dla Npgsql, zbudowany przez <see cref="NpgsqlConnectionStringBuilder"/> (nie sklejany), bez puli połączeń,
+    /// z limitami czasu. Używaj go tylko przez źródło połączeń (<c>PostgresReadOnlyExecutor.CreateDataSource</c>) zwalniane po
+    /// pytaniu: <c>new NpgsqlConnection(tekst)</c> zapamiętałby go z hasłem w statycznym słowniku Npgsql do końca procesu.
     /// </summary>
     public string BuildConnectionString(TimeSpan connectTimeout)
     {
@@ -169,6 +180,12 @@ public interface ICdeBackend
 /// <param name="Status">Kod HTTP odpowiedzi.</param>
 public sealed record CdeActivity(DateTimeOffset At, string Asker, string? Model, TimeSpan Duration, string Outcome, int Status)
 {
+    /// <summary>
+    /// Przyczyna błędu modelu, bramy albo limitu czasu (503, 504, 500) — tekst błędu klienta modelu albo bramy, bez treści
+    /// pytania; null przy innych wynikach. Okno pokazuje ostatnią przyczynę administratorowi.
+    /// </summary>
+    public string? Error { get; init; }
+
     /// <summary>Np. „14:05:12 · CDE: login · qwen3.5:9b · odpowiedz · 14,2 s”.</summary>
     public override string ToString()
         => At.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture) + " · CDE: " + Asker + (Model is null ? "" : " · " + Model)
