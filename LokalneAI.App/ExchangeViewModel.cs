@@ -80,6 +80,24 @@ public sealed class ModelItem : ObservableObject
         SeesImages = true; // Claude, GPT i Gemini czytają obrazy
     }
 
+    /// <summary>
+    /// Pozycja „domyślny”: zapytanie liczy model domyślny komputera, który liczy (brama zamienia nazwę <see cref="AppSettings.DefaultModelAlias"/>),
+    /// ze stałym kontekstem tego komputera — bez przeładowywania modelu. <paramref name="detail"/>: szary dopisek, np. „qwen3.5:9b”.
+    /// </summary>
+    public static ModelItem Default(string detail, bool seesImages) => new(detail, seesImages);
+
+    private ModelItem(string detail, bool seesImages)
+    {
+        Name = AppSettings.DefaultModelAlias;
+        Display = "domyślny";
+        Detail = detail;
+        SeesImages = seesImages;
+        IsDefault = true;
+    }
+
+    /// <summary>To pozycja „domyślny”, nie konkretny model.</summary>
+    public bool IsDefault { get; }
+
     /// <summary>Nazwa modelu do zapytań (Ollama) albo id u dostawcy.</summary>
     public string Name { get; }
 

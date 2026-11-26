@@ -31,6 +31,9 @@ public sealed class OllamaClient : IDisposable
 
     public string BaseUrl { get; }
 
+    private const string PreferredModelsHeader = "X-LokalneAI-Modele";
+    private IReadOnlyList<string> _preferredModels = [];
+
     /// <summary>
     /// Nazwa programu w kolejce bramy LokalneAI (nagłówek <c>X-LokalneAI-Program</c>), np. „Czat”.
     /// Ollama nagłówek pomija.
@@ -45,6 +48,24 @@ public sealed class OllamaClient : IDisposable
             if (!string.IsNullOrWhiteSpace(value))
             {
                 _http.DefaultRequestHeaders.TryAddWithoutValidation(ProgramHeader, Uri.EscapeDataString(value.Trim()));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Modele, które pytający woli, od najlepszego (nagłówek <c>X-LokalneAI-Modele</c> bramy LokalneAI). Brama używa ich dla modelu
+    /// „domyślny”, gdy komputer, który liczy, nie ma własnego modelu domyślnego. Ollama nagłówek pomija.
+    /// </summary>
+    public IReadOnlyList<string> PreferredModels
+    {
+        get => _preferredModels;
+        set
+        {
+            _preferredModels = value ?? [];
+            _http.DefaultRequestHeaders.Remove(PreferredModelsHeader);
+            if (_preferredModels.Count > 0)
+            {
+                _http.DefaultRequestHeaders.TryAddWithoutValidation(PreferredModelsHeader, Uri.EscapeDataString(string.Join(",", _preferredModels.Take(8))));
             }
         }
     }

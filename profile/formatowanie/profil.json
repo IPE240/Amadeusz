@@ -4,6 +4,7 @@
   "zakonczenie": "model",
   "narzedzia_wbudowane": [],
   "chmura": ["anthropic", "openai", "google"],
+  "modele": ["qwen3.5:9b"],
   "internet": true,
   "max_krokow": 8,
   "max_wywolan_w_kroku": 2

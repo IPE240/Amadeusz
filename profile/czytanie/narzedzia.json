@@ -1,0 +1,44 @@
+{"narzedzia": [
+  {
+    "nazwa": "czytaj_dokument",
+    "opis": "Czyta plik Word (.docx), PDF albo obraz (PNG, JPG, TIFF, BMP) jako Markdown: nagłówki, listy, tabele, strony PDF; skany i obrazy przez OCR. Długi dokument w częściach.",
+    "zmienia_model": false,
+    "parametry": {
+      "type": "object",
+      "properties": {
+        "sciezka": {"type": "string", "description": "plik, np. raport.pdf"},
+        "czesc": {"type": "integer", "description": "numer części, domyślnie 1"}
+      },
+      "required": ["sciezka"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "nazwa": "dokument_do_md",
+    "opis": "Zapisuje plik (albo wszystkie obsługiwane pliki folderu) jako Markdown obok, <nazwa>.<rozszerzenie>.md, do czytania przez AI. Zapis za zgodą użytkownika.",
+    "zmienia_model": true,
+    "parametry": {
+      "type": "object",
+      "properties": {
+        "sciezka": {"type": "string", "description": "plik albo folder"},
+        "wynik": {"type": "string", "description": "plik .md (dla jednego pliku) albo folder na wyniki; brak = obok źródła"},
+        "wzorzec": {"type": "string", "description": "dla folderu, np. *.pdf; brak = wszystkie obsługiwane"}
+      },
+      "required": ["sciezka"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "nazwa": "pdf_info",
+    "opis": "Opisuje PDF: liczba stron, format, rozmiar, tytuł i czy strony mają warstwę tekstową (dokument) czy są skanami (OCR).",
+    "zmienia_model": false,
+    "parametry": {
+      "type": "object",
+      "properties": {
+        "sciezka": {"type": "string"}
+      },
+      "required": ["sciezka"],
+      "additionalProperties": false
+    }
+  }
+]}

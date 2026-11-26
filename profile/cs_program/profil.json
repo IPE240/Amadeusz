@@ -1,6 +1,7 @@
 {
   "nazwa": "cs_program",
   "opis": "Obsługa programu CS-check (Check Structures): instalacja i uruchomienie, viewer 3D i toolkit, teczki projektów i wersje, serwisy obliczeniowe, eksporty, paczki .csx, koszty, dziennik, okno agenta, co CS już umie (ponad 130 narzędzi w tools/). Model szuka w dokumentacji z repozytorium CS i odpowiada; nie wykonuje poleceń.",
+  "modele": ["qwen3.5:9b"],
   "internet": false,
   "zakonczenie": "model",
   "narzedzia_wbudowane": ["szukaj_wiedzy", "kalkulator"],

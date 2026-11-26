@@ -10,8 +10,16 @@
 - „Szukaj w sieci” nic nie znajduje, a adres działa: brak reguły UDP 11436 albo różne podsieci — wpisz adres ręcznie.
 - „… przyjmuje tylko z podsieci …”: pytający jest w innej podsieci (np. VPN).
 - „… nie udostępnia teraz modelu …”: właściciel wyłączył przełącznik.
-- „… przyjmuje kontekst do 16384 tokenów …”: zmniejsz kontekst albo poproś o większy limit.
-- „Na komputerze … nie ma modelu …”: wybierz model z listy tamtego komputera.
+- „… przyjmuje od innych komputerów kontekst do 16384 tokenów …”: zmniejsz kontekst albo poproś o większy „Kontekst tego komputera”.
+- „Na komputerze … nie ma modelu …”: wybierz model z listy komputera głównego albo „domyślny”.
+
+# Błędy modelu „domyślny”, gniazd i komputera zapasowego
+
+- „… nie ma ustawionego modelu domyślnego ani żadnego z modeli z listy pytającego …” albo „Model domyślny komputera … nie jest zainstalowany …”: na komputerze, który liczy, ustaw Ustawienia → Udostępnianie → „Model domyślny” na model z jego Ollamy albo wybierz model wprost.
+- „Model domyślny na … liczy ze stałym kontekstem …”: zapytanie chce większego kontekstu niż „Kontekst tego komputera”.
+- „… liczy innym komputerom tylko modele: …”: właściciel ograniczył modele dla innych; wybierz „domyślny” albo model z tej listy (dokładna nazwa).
+- „Gniazda: … Zapisałem OLLAMA_NUM_PARALLEL …”: zamknij Ollamę (ikona lamy → Quit Ollama) i uruchom ponownie.
+- Liczy inny komputer niż główny: główny był zajęty długim zadaniem albo nie ma modelu — kolejka pokazuje „na <komputer>”.
 
 # Zapytanie z programu: 404, 403, pusta odpowiedź, obcięty prompt
 

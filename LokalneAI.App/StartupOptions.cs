@@ -41,6 +41,12 @@ public sealed record StartupOptions(string? AutoTestQuestion, string? OutputDir,
     /// </summary>
     public bool Share { get; init; }
 
+    /// <summary>
+    /// <c>--haslo próba</c>: w kontroli hasło gościa — na tej bramie (z <c>--udostepnij</c>) i do bramy z <c>--cel</c>, tylko w pamięci,
+    /// bez Menedżera poświadczeń. Bez niego <c>--udostepnij</c> losuje hasło, którego nikt nie zna.
+    /// </summary>
+    public string? GuestPassword { get; init; }
+
     /// <summary><c>--ustawienia plik.json</c>: ustawienia z innego pliku (kontrola z modelami w chmurze bez ruszania ustawień użytkownika).</summary>
     public string? SettingsPath { get; init; }
 
@@ -56,7 +62,7 @@ public sealed record StartupOptions(string? AutoTestQuestion, string? OutputDir,
     public static StartupOptions Parse(IReadOnlyList<string> args)
     {
         string? question = null, output = null, url = null, model = null, harness = null, connection = null, person = null, roots = null;
-        string? tab = null, computeOn = null, settingsPath = null, keysPath = null, conversations = null;
+        string? tab = null, computeOn = null, settingsPath = null, keysPath = null, conversations = null, guestPassword = null;
         int? port = null;
         var expand = false;
         var share = false;
@@ -119,6 +125,10 @@ public sealed record StartupOptions(string? AutoTestQuestion, string? OutputDir,
                 case "--udostepnij":
                     share = true;
                     break;
+                case "--haslo":
+                    guestPassword = value;
+                    i++;
+                    break;
                 case "--ustawienia":
                     settingsPath = value;
                     i++;
@@ -141,6 +151,7 @@ public sealed record StartupOptions(string? AutoTestQuestion, string? OutputDir,
             ComputeOn = computeOn,
             Port = port,
             Share = share,
+            GuestPassword = guestPassword,
             SettingsPath = settingsPath,
             KeysPath = keysPath,
         };

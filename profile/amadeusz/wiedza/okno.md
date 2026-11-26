@@ -2,7 +2,7 @@
 
 - **Czat** — zwykła rozmowa z modelem; pod odpowiedzią gdzie liczył (ile modelu na karcie), tokeny, szybkość, czas. Enter wysyła, Shift+Enter nowa linia, Esc albo Stop przerywa. „Pamiętaj rozmowę” domyślnie wyłączone.
 - **Code** — asystent z umiejętnościami (tekla, cde, pliki, komputer, office, ocr, rfem, tablice, mkk, tlumaczenie, amadeusz…), który wykonuje polecenia albo odpowiada z wiedzy. Trzy poziomy uprawnień: Tylko czyta, Pyta o każdą zmianę, Bez pytania (poza kasowaniem). Z lewej panel rozmów.
-- **Ustawienia** — sekcje zwijane kliknięciem w nagłówek: Gdzie liczyć, Modele w chmurze, Menedżer poświadczeń, Umiejętności, Profile, OCR, Udostępnianie, Kolejka, Czat.
+- **Ustawienia** — sekcje zwijane kliknięciem w nagłówek: Gdzie liczyć, Modele w chmurze, Menedżer poświadczeń, Umiejętności, Profile, OCR i czytanie plików, Udostępnianie, Kolejka, Czat.
 Na górze: lista modeli (gwiazdka = ulubiony), Odśwież, przełącznik „Odblokuj dostęp do internetu”, „Zwolnij pamięć GPU”, wykres temperatury karty.
 
 # Whiteboard: tablica, rysowanie, Capture, odpowiedź na tablicy
@@ -15,7 +15,7 @@ Działa tylko z polem „Szukaj brakujących umiejętności” nad rozmową (dom
 
 # Wklejony obrazek: OCR i obraz dla modelu (Code, Czat)
 
-Ctrl+V z obrazkiem w polu Code albo Czatu: OCR (Ustawienia → OCR) wstawia tekst do pola, a gdy wybrany model widzi obrazy (gemma4, qwen3.5, ministral, Claude, GPT, Gemini; Bielik — nie), obraz idzie też do modelu — miniatura nad polem, „×” go usuwa. Model bez obsługi obrazów dostaje sam tekst z OCR.
+Ctrl+V z obrazkiem w polu Code albo Czatu: OCR (Ustawienia → OCR i czytanie plików) wstawia tekst do pola, a gdy wybrany model widzi obrazy (gemma4, qwen3.5, ministral, Claude, GPT, Gemini; Bielik — nie), obraz idzie też do modelu — miniatura nad polem, „×” go usuwa. Model bez obsługi obrazów dostaje sam tekst z OCR.
 
 # Zasobnik (tray), zamykanie, jedna kopia programu
 

@@ -1012,7 +1012,7 @@ public partial class HarnessView : UserControl
     }
 
     /// <summary>
-    /// Gospodarz podagentów z Ustawień → Gdzie liczyć → Komputery dla podagentów: null, gdy nie ma żadnego komputera
+    /// Gospodarz podagentów z komputerów zaznaczonych w Ustawieniach → Gdzie liczyć: null, gdy nie ma żadnego komputera
     /// (ani „ten komputer”). Umiejętności podagenta: wszystkie widoczne na liście; domyślnie te same, co sesja główna.
     /// Model: najpierw model główny (gdy lokalny) i preferowane wybranego profilu, potem to, co jest na danym komputerze.
     /// </summary>
@@ -1029,7 +1029,7 @@ public partial class HarnessView : UserControl
             .Select(n => new SubAgentSkill(n, CloudViewModel.SafeDescription(Path.Combine(_context.ProfilesRoot, n)) ?? ""))
             .ToList();
         var preferred = new List<string>();
-        if (_context.Cloud is null && !string.IsNullOrWhiteSpace(_context.Model))
+        if (_context.Cloud is null && !string.IsNullOrWhiteSpace(_context.Model) && _context.Model != AppSettings.DefaultModelAlias)
         {
             preferred.Add(_context.Model);
         }
@@ -1039,10 +1039,13 @@ public partial class HarnessView : UserControl
             preferred.AddRange(work.Models.Where(k => !k.Contains('|')));
         }
 
+        preferred.AddRange(AppSettings.FallbackModels); // model „domyślny” albo brak modeli profilu: lista startowa biura
+
         var host = new SubAgentHost(new SubAgentHostOptions
         {
-            Machines = settings.AgentMachines,
-            UseThisComputer = settings.AgentsUseThisComputer,
+            // Tylko zaznaczone na liście „Gdzie liczyć”; kontrola bez klikania nie sięga do komputerów z ustawień użytkownika.
+            Machines = AutoConfirm ? [] : settings.AgentMachines.Where(m => m.Enabled).ToList(),
+            UseThisComputer = AutoConfirm || settings.AgentsUseThisComputer,
             LocalGatewayUrl = _context.OllamaUrl,
             LocalOllamaUrl = _context.LocalOllamaUrl,
             LocalGpuGb = _context.LocalGpuGb,
@@ -1085,6 +1088,11 @@ public partial class HarnessView : UserControl
             Temperature = _context.Temperature,
             KeepAlive = "10m",
             ClientName = "Code: " + profile.Name,
+            // Dla modelu „domyślny”: modele z umiejętności (profil.json „modele”), gdy komputer, który liczy, nie ma własnego.
+            Headers = new Dictionary<string, string>
+            {
+                [LokalneAI.Gateway.GatewayModels.PreferredHeader] = LokalneAI.Gateway.GatewayModels.EncodeList(profile.Settings.Models.Concat(AppSettings.FallbackModels).Distinct(StringComparer.OrdinalIgnoreCase)),
+            },
             // W kolejce bramy można poczekać, aż inny program albo komputer skończy.
             RequestTimeout = TimeSpan.FromMinutes(10),
         });
@@ -1206,7 +1214,7 @@ public partial class HarnessView : UserControl
             {
                 executor = OcrFor();
                 var (roots, work) = FileRoots();
-                notes.Add("OCR robi Tesseract (języki " + _context.Settings.OcrLanguages + ", ustawienia w Ustawienia → OCR)."
+                notes.Add("OCR robi Tesseract (języki " + _context.Settings.OcrLanguages + ", ustawienia w Ustawienia → OCR i czytanie plików)."
                     + (files is null
                         ? " Folder bieżący na start (folder tej rozmowy): " + work + ". Dozwolone foldery: " + string.Join("; ", roots.Select(Environment.ExpandEnvironmentVariables)) + "."
                         : ""));
@@ -1472,7 +1480,12 @@ public partial class HarnessView : UserControl
         var hasKnowledge = names.Any(IsKnowledge);
         var hasTekla = names.Any(n => n != "cde" && !IsFilesProfile(n) && !IsOfficeProfile(n) && !IsOcrProfile(n) && !IsRfemProfile(n) && !IsRuleOnly(n) && !IsKnowledge(n));
         // Umiejętność samych zasad (np. formatowanie) nie jest „rolą” — podpowiedzi liczą tylko pozostałe.
-        var roleNames = names.Where(n => !IsRuleOnly(n)).ToList();
+        var roleNames = names.Where(n => !IsRuleOnly(n) && n != ReadingSkill).ToList();
+        if (roleNames.Count == 0)
+        {
+            roleNames = names.Where(n => !IsRuleOnly(n)).ToList();
+        }
+
         if (roleNames.Count == 0)
         {
             roleNames = names;
@@ -1502,9 +1515,12 @@ public partial class HarnessView : UserControl
                     ? "Przykład: „co jest w notatka.docx?”, „dopisz na końcu raportu akapit…”, „wpisz do B10 sumę B2:B9”, „zapisz raport jako PDF”, "
                       + "„przygotuj maila do … z załącznikiem”. Czytanie idzie od razu; zmiany zależą od uprawnień, a mail zostaje szkicem (nie wysyła). "
                       + "Programy Office na tym komputerze: " + OfficeExecutor.InstalledSummary() + "."
+                : name == ReadingSkill
+                    ? "Przykład: „przeczytaj opis_techniczny.pdf i powiedz, jaka jest klasa stali”, „co jest w notatka.docx?”, „czytaj dalej”, „zrób z protokol.jpg plik md”. "
+                      + "Program zamienia Word (.docx), PDF i obrazy (OCR) na Markdown bez AI; zapis .md obok pliku za zgodą. Bez modelu: Ustawienia → OCR i czytanie plików → „Zamień pliki na Markdown…”."
                 : IsOcrProfile(name)
                     ? "Przykład: „zrób OCR pliku skan.jpg”, „przeczytaj protokol.pdf (skan)”, „zrób OCR wszystkich skanów w folderze skany”, „czy raport.pdf to skan czy dokument?”. "
-                      + "Obrazek wklejony do pola rozmowy (Ctrl+V) jest rozpoznawany od razu. Języki, obrót, układ i reguły: Ustawienia → OCR (teraz: "
+                      + "Obrazek wklejony do pola rozmowy (Ctrl+V) jest rozpoznawany od razu. Języki, obrót, układ i reguły: Ustawienia → OCR i czytanie plików (teraz: "
                       + _context.Settings.OcrLanguages + ", obrót " + _context.Settings.OcrRotation + ")."
                 : IsRfemProfile(name)
                     ? "Przykład: „co jest w modelu hala.rf5?”, „jaki przekrój i długość ma pręt 28?”, „jaka jest siła w pręcie 28 od KO5?”, „które pręty mają HEA 160?”, "
@@ -1559,8 +1575,14 @@ public partial class HarnessView : UserControl
     /// <summary>Profil dokumentów Office (Word, Excel, Outlook, PowerPoint przez COM) — <c>OfficeExecutor</c> z tymi samymi dozwolonymi folderami.</summary>
     private static bool IsOfficeProfile(string? name) => name == "office";
 
-    /// <summary>Umiejętność OCR (Tesseract, PDFium) — <c>OcrExecutor</c> z tymi samymi dozwolonymi folderami i ustawieniami z Ustawienia → OCR.</summary>
-    private static bool IsOcrProfile(string? name) => name == "ocr";
+    /// <summary>
+    /// Umiejętności OCR (Tesseract, PDFium) i czytania plików (Word, PDF, obrazy → Markdown) — <c>OcrExecutor</c> z tymi samymi dozwolonymi
+    /// folderami i ustawieniami z Ustawienia → OCR i czytanie plików.
+    /// </summary>
+    private static bool IsOcrProfile(string? name) => name == "ocr" || name == ReadingSkill;
+
+    /// <summary>Umiejętność „czytanie”: domyślnie w każdym profilu, więc w podpowiedziach nie liczy się jako osobna rola.</summary>
+    private const string ReadingSkill = "czytanie";
 
     /// <summary>Umiejętność RFEM (pliki .rf5 bez Dlubala) — <c>RfemExecutor</c> z tymi samymi dozwolonymi folderami.</summary>
     private static bool IsRfemProfile(string? name) => name == "rfem";

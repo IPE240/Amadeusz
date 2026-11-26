@@ -20,6 +20,7 @@ public sealed class NetworkViewModel : ObservableObject
     private readonly AppSettings _settings;
     private readonly StartupOptions _startup;
     private readonly Func<Task> _onTargetChanged;
+    private readonly Action _save;
     private readonly DispatcherTimer _clock;
     private readonly DispatcherTimer _tokenSave;
     private GatewayServer? _gateway;
@@ -36,22 +37,39 @@ public sealed class NetworkViewModel : ObservableObject
     private string _gatewayText = "Brama startuje…";
     private string _firewallText = "";
     private string _queueText = "";
+    private string _shareNotice = "";
+    private string? _guestPassword;
+    private System.Security.Cryptography.X509Certificates.X509Certificate2? _certificate;
     private bool _busy;
+    private IReadOnlyList<string> _trialTargets = [];
+    private string _slotsNotice = "";
 
-    public NetworkViewModel(AppSettings settings, StartupOptions startup, Func<Task> onTargetChanged)
+    public NetworkViewModel(AppSettings settings, StartupOptions startup, Func<Task> onTargetChanged, Action save)
     {
         _settings = settings;
         _startup = startup;
         _onTargetChanged = onTargetChanged;
+        _save = save;
+
+        // Kontrola bez klikania nie czyta prawdziwego hasła gości: --haslo albo losowe (nikt go nie zna, ale widać stan udostępniania).
+        _guestPassword = startup.IsAutoTest
+            ? startup.GuestPassword ?? (startup.Share ? Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)) : null)
+            : RemoteGateways.ReadGuestPassword();
         _computeElsewhere = settings.ComputeOn is not null;
-        _remoteAddress = settings.RemoteAddress ?? settings.ComputeOn ?? "";
+        _remoteAddress = settings.ComputeOn ?? "";
         _shareOnLan = settings.ShareOnLan;
         _portText = settings.GatewayPort.ToString(CultureInfo.InvariantCulture);
         _maxContextForOthers = settings.MaxContextForOthers;
         if (startup.ComputeOn is not null)
         {
-            _computeElsewhere = true;
-            _remoteAddress = startup.ComputeOn;
+            // --cel a,b,c: pierwszy to komputer główny, pozostałe — zapasowe (tylko w tym uruchomieniu kontroli).
+            var targets = startup.ComputeOn.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (targets.Length > 0)
+            {
+                _computeElsewhere = true;
+                _remoteAddress = targets[0];
+                _trialTargets = targets.Skip(1).ToList();
+            }
         }
 
         if (startup.Share)
@@ -59,9 +77,15 @@ public sealed class NetworkViewModel : ObservableObject
             _shareOnLan = true;
         }
 
-        ConnectCommand = new RelayCommand(ConnectAsync, () => !_busy && RemoteAddress.Trim().Length > 0);
         FindCommand = new RelayCommand(FindAsync, () => !IsSearching);
-        UsePeerCommand = new RelayCommand<PeerInfo>(UsePeerAsync);
+        AddPeerCommand = new RelayCommand<PeerInfo>(peer =>
+        {
+            if (peer is not null)
+            {
+                Peers.Remove(peer);
+                PeerChosen?.Invoke(this, peer);
+            }
+        });
         RejectCommand = new RelayCommand<QueueRow>(row => _gateway?.Queue.Reject(row.Id));
         FirewallCommand = new RelayCommand(SetupFirewallAsync, () => !_busy);
         _clock = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -69,16 +93,19 @@ public sealed class NetworkViewModel : ObservableObject
         ResetTokensCommand = new RelayCommand(() => _gateway?.Tokens.Reset());
         _tokenSave = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
         _tokenSave.Tick += (_, _) => SaveTokens();
+        RemoteGateways.Changed += (_, _) => _gateway?.RecheckTargets();
     }
 
     /// <summary>Plik liczników tokenów bramy (<c>%APPDATA%\LokalneAI\tokeny.json</c>) — sumy przetrwają zamknięcie okna.</summary>
     public static string TokensPath => Path.Combine(Path.GetDirectoryName(SettingsStore.DefaultPath)!, "tokeny.json");
 
-    public RelayCommand ConnectCommand { get; }
-
     public RelayCommand FindCommand { get; }
 
-    public RelayCommand<PeerInfo> UsePeerCommand { get; }
+    /// <summary>„Dodaj” przy komputerze znalezionym w sieci: dopisuje go do listy „Gdzie liczyć” (<see cref="PeerChosen"/>).</summary>
+    public RelayCommand<PeerInfo> AddPeerCommand { get; }
+
+    /// <summary>Użytkownik wybrał komputer z wyników „Szukaj w sieci” — okno dopisuje go do listy komputerów.</summary>
+    public event EventHandler<PeerInfo>? PeerChosen;
 
     public RelayCommand<QueueRow> RejectCommand { get; }
 
@@ -108,39 +135,6 @@ public sealed class NetworkViewModel : ObservableObject
     /// <summary>Adres bramy dla czatu i zakładki Code (null = brama nie działa, czat idzie prosto do Ollamy).</summary>
     public string? GatewayUrl { get; private set; }
 
-    public bool ComputeHere
-    {
-        get => !_computeElsewhere;
-        set
-        {
-            if (value && _computeElsewhere)
-            {
-                _computeElsewhere = false;
-                OnPropertyChanged();
-                OnPropertyChanged(nameof(ComputeElsewhere));
-                _ = ApplyTargetAsync(null, null);
-            }
-        }
-    }
-
-    public bool ComputeElsewhere
-    {
-        get => _computeElsewhere;
-        set
-        {
-            if (value && !_computeElsewhere)
-            {
-                _computeElsewhere = true;
-                OnPropertyChanged();
-                OnPropertyChanged(nameof(ComputeHere));
-                if (RemoteAddress.Trim().Length > 0)
-                {
-                    _ = ConnectAsync();
-                }
-            }
-        }
-    }
-
     /// <summary>Liczy inny komputer (i jest ustawiony w bramie).</summary>
     public bool IsRemote => _gateway?.Options.IsRemote == true;
 
@@ -148,25 +142,13 @@ public sealed class NetworkViewModel : ObservableObject
     public string? RemoteUrl => IsRemote ? _gateway?.Options.RemoteUrl : null;
 
     /// <summary>Nazwa komputera, który liczy, do komunikatów.</summary>
-    public string ComputerName => IsRemote ? _settings.ComputeOnName ?? RemoteAddress : Environment.MachineName;
+    public string ComputerName => IsRemote ? _settings.ComputeOnName ?? _remoteAddress : Environment.MachineName;
 
     /// <summary>Karta komputera, który liczy (do statystyk „gdzie liczył”). Null = karta tego PC.</summary>
     public string? RemoteGpu { get; private set; }
 
     /// <summary>Największy kontekst, jaki przyjmuje od innych komputer, który liczy (null = ten komputer albo nie wiadomo).</summary>
     public int? RemoteMaxContext { get; private set; }
-
-    public string RemoteAddress
-    {
-        get => _remoteAddress;
-        set
-        {
-            if (SetProperty(ref _remoteAddress, value))
-            {
-                CommandManager.InvalidateRequerySuggested();
-            }
-        }
-    }
 
     public string RemoteDescription
     {
@@ -198,19 +180,111 @@ public sealed class NetworkViewModel : ObservableObject
         private set => SetProperty(ref _searchText, value);
     }
 
-    /// <summary>„Pozwalaj na przeliczanie zapytań z innych komputerów”.</summary>
+    /// <summary>
+    /// „Pozwalaj na przeliczanie zapytań z innych komputerów”. Włączenie wymaga hasła gości i sieci lokalnej; program zapisuje
+    /// wtedy adresy tego komputera — po ich zmianie udostępnianie samo się wyłącza.
+    /// </summary>
     public bool ShareOnLan
     {
         get => _shareOnLan;
         set
         {
-            if (SetProperty(ref _shareOnLan, value))
+            if (value == _shareOnLan)
             {
-                OnPropertyChanged(nameof(ShareSummary));
-                _settings.ShareOnLan = value;
-                _ = ApplySharingAsync();
+                return;
             }
+
+            if (value && !_startup.IsAutoTest)
+            {
+                var problem = string.IsNullOrEmpty(_guestPassword)
+                    ? "Najpierw ustaw hasło dla gości (pole niżej) — bez niego brama nie wpuszcza innych komputerów."
+                    : null;
+                var networks = LanAccess.SharingNetworks();
+                if (problem is null && networks.Count == 0)
+                {
+                    problem = "Ten komputer nie jest teraz w sieci lokalnej (brak prywatnego adresu IPv4 na zwykłej karcie). "
+                        + "Przez VPN i poza siecią lokalną Amadeusz nie udostępnia.";
+                }
+
+                if (problem is not null)
+                {
+                    ShareNotice = problem;
+                    // Pole wyboru wraca do „wyłączone” (po zakończeniu bieżącej zmiany wiązania).
+                    Application.Current?.Dispatcher.BeginInvoke(() => OnPropertyChanged(nameof(ShareOnLan)));
+                    return;
+                }
+
+                _settings.ShareOnLanAddresses = LanAccess.Addresses(networks);
+            }
+
+            _shareOnLan = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(ShareSummary));
+            ShareNotice = "";
+            _settings.ShareOnLan = value;
+            _save();
+            _ = ApplySharingAsync();
         }
+    }
+
+    /// <summary>Ostrzeżenie przy udostępnianiu (brak hasła, wyłączone po zmianie adresu); pusty = nic.</summary>
+    public string ShareNotice
+    {
+        get => _shareNotice;
+        private set => SetProperty(ref _shareNotice, value);
+    }
+
+    /// <summary>Jest hasło, na które ten komputer wpuszcza gości.</summary>
+    public bool HasGuestPassword => !string.IsNullOrEmpty(_guestPassword);
+
+    /// <summary>Stan hasła gości do okna.</summary>
+    public string GuestPasswordState => HasGuestPassword && _startup.IsAutoTest
+        ? "✓ ustawione na czas kontroli (" + (_startup.GuestPassword is null ? "losowe" : "--haslo") + ", tylko w pamięci, bez Menedżera poświadczeń)."
+        : HasGuestPassword
+        ? "✓ ustawione (w Menedżerze poświadczeń Windows). Goście wpisują je u siebie: Ustawienia → Menedżer poświadczeń → typ „Amadeusz”, adres = " + Environment.MachineName + "."
+        : "✗ brak — bez hasła brama nie wpuszcza innych komputerów. Co najmniej 8 znaków; może być to samo, co do pulpitu zdalnego tego komputera.";
+
+    /// <summary>Odcisk certyfikatu tej bramy (do porównania u gości przy pierwszym połączeniu); pusty, gdy jeszcze nie udostępniała.</summary>
+    public string CertificateText
+    {
+        get
+        {
+            var fingerprint = _gateway?.CertificateFingerprint ?? (_certificate is null ? null : GatewayCertificate.Fingerprint(_certificate));
+            return fingerprint is null ? "" : "Odcisk certyfikatu tego komputera (goście widzą go przy pierwszym połączeniu): " + GatewayCertificate.Describe(fingerprint);
+        }
+    }
+
+    /// <summary>Zdarzenie: udostępnianie wyłączyło się samo (zmiana adresu sieciowego). Argument: opis do pokazania.</summary>
+    public event EventHandler<string>? SharingStopped;
+
+    /// <summary>Zapisuje hasło gości z pola w Ustawieniach (puste = usuń; wtedy też wyłącza udostępnianie). Zwraca błąd albo null.</summary>
+    public async Task<string?> SaveGuestPasswordAsync(string password)
+    {
+        password ??= "";
+        if (password.Length is > 0 and < 8)
+        {
+            return "Hasło gości musi mieć co najmniej 8 znaków.";
+        }
+
+        if (!_startup.IsAutoTest && RemoteGateways.SaveGuestPassword(password) is { } error)
+        {
+            return error;
+        }
+
+        _guestPassword = password.Length == 0 ? null : password;
+        OnPropertyChanged(nameof(HasGuestPassword));
+        OnPropertyChanged(nameof(GuestPasswordState));
+        if (_guestPassword is null && _shareOnLan)
+        {
+            _shareOnLan = false;
+            _settings.ShareOnLan = false;
+            _save();
+            OnPropertyChanged(nameof(ShareOnLan));
+        }
+
+        ShareNotice = "";
+        await ApplySharingAsync();
+        return null;
     }
 
     public string PortText
@@ -234,9 +308,166 @@ public sealed class NetworkViewModel : ObservableObject
             if (SetProperty(ref _maxContextForOthers, value))
             {
                 _settings.MaxContextForOthers = value;
+                OnPropertyChanged(nameof(ThisComputerModelText));
                 _ = ApplySharingAsync();
+                ModelSettingsChanged?.Invoke(this, EventArgs.Empty);
             }
         }
+    }
+
+    /// <summary>Pierwsza pozycja listy „Model domyślny”: komputer nie ma własnego, dobiera z listy umiejętności pytającego.</summary>
+    public const string NoPreferredModel = "z listy umiejętności";
+
+    /// <summary>Lista „Model domyślny” w Udostępnianiu: <see cref="NoPreferredModel"/> i modele Ollamy tego komputera.</summary>
+    public ObservableCollection<string> PreferredModelChoices { get; } = [NoPreferredModel];
+
+    /// <summary>Modele Ollamy tego komputera z polami „wolno liczyć innym”.</summary>
+    public ObservableCollection<AllowedModelRow> AllowedModels { get; } = [];
+
+    /// <summary>
+    /// Model domyślny tego komputera: nim brama liczy zapytania z modelem „domyślny” (własne i gości), zawsze z kontekstem
+    /// <see cref="MaxContextForOthers"/> — jeden model i jeden rozmiar, żeby Ollama niczego nie przeładowywała.
+    /// </summary>
+    public string PreferredModelChoice
+    {
+        get => _settings.PreferredModel is { Length: > 0 } model
+            ? PreferredModelChoices.FirstOrDefault(c => string.Equals(c, model, StringComparison.OrdinalIgnoreCase)) ?? model
+            : NoPreferredModel;
+        set
+        {
+            var model = string.IsNullOrWhiteSpace(value) || value == NoPreferredModel ? null : value.Trim();
+            if (string.Equals(model, _settings.PreferredModel, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            _settings.PreferredModel = model;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(ThisComputerModelText));
+            _save();
+            _ = ApplySharingAsync();
+            ModelSettingsChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    /// <summary>Zmienił się model domyślny albo kontekst tego komputera (okno odświeża opis w liście komputerów i pozycję „domyślny”).</summary>
+    public event EventHandler? ModelSettingsChanged;
+
+    /// <summary>„model domyślny qwen3.5:9b · kontekst 16384 · gniazda 1” — do wiersza „Ten komputer”.</summary>
+    public string ThisComputerModelText
+        => "model domyślny: " + (_settings.PreferredModel is { Length: > 0 } model ? ModelItem.ShortName(model) : NoPreferredModel)
+            + " · kontekst " + _maxContextForOthers.ToString(CultureInfo.InvariantCulture)
+            + (EffectiveSlots > 1 ? " · gniazda " + EffectiveSlots.ToString(CultureInfo.InvariantCulture) : "");
+
+    /// <summary>Modele Ollamy tego komputera (po sprawdzeniu Ollamy): do listy modelu domyślnego i pól „wolno liczyć innym”.</summary>
+    public void SetLocalModels(IEnumerable<string> names)
+    {
+        var models = names.Where(n => !string.IsNullOrWhiteSpace(n)).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+        PreferredModelChoices.Clear();
+        PreferredModelChoices.Add(NoPreferredModel);
+        foreach (var model in models)
+        {
+            PreferredModelChoices.Add(model);
+        }
+
+        if (_settings.PreferredModel is { Length: > 0 } preferred && !models.Contains(preferred, StringComparer.OrdinalIgnoreCase))
+        {
+            PreferredModelChoices.Add(preferred); // ustawiony, ale już nie ma go w Ollamie — widać, co poprawić
+        }
+
+        AllowedModels.Clear();
+        var all = _settings.AllowedModels.Count == 0;
+        foreach (var model in models)
+        {
+            AllowedModels.Add(new AllowedModelRow(this, model, all || _settings.AllowedModels.Contains(model, StringComparer.OrdinalIgnoreCase)));
+        }
+
+        OnPropertyChanged(nameof(PreferredModelChoice));
+        OnPropertyChanged(nameof(AllowedSummary));
+    }
+
+    /// <summary>„wszystkie” albo „3 z 11”.</summary>
+    public string AllowedSummary => _settings.AllowedModels.Count == 0 ? "wszystkie modele tego komputera"
+        : $"{AllowedModels.Count(r => r.IsAllowed)} z {AllowedModels.Count}";
+
+    /// <summary>Zaznaczenia „wolno liczyć innym” → ustawienia. Wszystkie zaznaczone = pusta lista (także przyszłe modele).</summary>
+    internal void CommitAllowedModels()
+    {
+        var allowed = AllowedModels.Where(r => r.IsAllowed).Select(r => r.Name).ToList();
+        _settings.AllowedModels = allowed.Count == AllowedModels.Count ? [] : allowed;
+        OnPropertyChanged(nameof(AllowedSummary));
+        _save();
+        _ = ApplySharingAsync();
+    }
+
+    /// <summary>Wybór liczby gniazd: „auto” (po pamięci karty) albo 1–4.</summary>
+    public IReadOnlyList<string> SlotChoices { get; } = ["auto", "1", "2", "3", "4"];
+
+    /// <summary>
+    /// Gniazda Ollamy tego komputera: ile zapytań liczy naraz. Zmiana zapisuje zmienną <c>OLLAMA_NUM_PARALLEL</c> użytkownika Windows;
+    /// Ollama czyta ją przy starcie, więc trzeba ją uruchomić ponownie.
+    /// </summary>
+    public string SlotsChoice
+    {
+        get => _settings.GatewaySlots == 0 ? "auto" : _settings.GatewaySlots.ToString(CultureInfo.InvariantCulture);
+        set
+        {
+            var slots = int.TryParse(value, out var number) ? Math.Clamp(number, 1, 4) : 0;
+            if (slots == _settings.GatewaySlots)
+            {
+                return;
+            }
+
+            _settings.GatewaySlots = slots;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(ThisComputerModelText));
+            _save();
+            _ = ApplySlotsAsync();
+            ModelSettingsChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    /// <summary>Co program zrobił z gniazdami Ollamy i czy trzeba ją uruchomić ponownie.</summary>
+    public string SlotsNotice
+    {
+        get => _slotsNotice;
+        private set => SetProperty(ref _slotsNotice, value);
+    }
+
+    /// <summary>
+    /// Uzgadnia gniazda bramy z Ollamą: gdy zmienna <c>OLLAMA_NUM_PARALLEL</c> użytkownika mówi co innego niż ustawienie, zapisuje ją
+    /// (tylko konto użytkownika, bez administratora). Jednego gniazda bez ustawionej zmiennej nie rusza — to wartość domyślna Ollamy.
+    /// </summary>
+    private async Task ApplySlotsAsync()
+    {
+        var slots = EffectiveSlots;
+        if (!_startup.IsAutoTest)
+        {
+            const string Variable = "OLLAMA_NUM_PARALLEL";
+            var wanted = slots.ToString(CultureInfo.InvariantCulture);
+            var source = _settings.GatewaySlots == 0 ? "dobrane do pamięci karty" : "z ustawienia";
+            try
+            {
+                var current = await Task.Run(() => Environment.GetEnvironmentVariable(Variable, EnvironmentVariableTarget.User));
+                if ((current is null && slots == 1) || current == wanted)
+                {
+                    SlotsNotice = $"Gniazda: {wanted} ({source}).";
+                }
+                else
+                {
+                    await Task.Run(() => Environment.SetEnvironmentVariable(Variable, wanted, EnvironmentVariableTarget.User));
+                    SlotsNotice = $"Gniazda: {wanted} ({source}). Zapisałem {Variable}={wanted} dla Twojego konta Windows (było: {current ?? "brak"}). "
+                        + "Ollama czyta to przy starcie: zamknij ją (ikona lamy w zasobniku → Quit Ollama) i uruchom ponownie.";
+                    AddActivity(SlotsNotice);
+                }
+            }
+            catch (Exception e) when (e is System.Security.SecurityException or UnauthorizedAccessException or ArgumentException)
+            {
+                SlotsNotice = $"Nie zapisałem {Variable}: {e.Message}";
+            }
+        }
+
+        await ApplySharingAsync();
     }
 
     /// <summary>Stan bramy: port, podsieć, nazwa tego komputera.</summary>
@@ -270,7 +501,7 @@ public sealed class NetworkViewModel : ObservableObject
         : $"liczy {Queue.Count(r => r.State != QueueState.Waiting)}, czeka {Queue.Count(r => r.State == QueueState.Waiting)}";
 
     /// <summary>Nagłówek zwiniętej sekcji „Udostępnianie” w Ustawieniach.</summary>
-    public string ShareSummary => _gateway?.IsListeningOnLan == true ? $"włączone, port {_gateway.Port}"
+    public string ShareSummary => _gateway?.IsListeningOnLan == true ? $"włączone, port {_gateway.LanPort}, z hasłem"
         : ShareOnLan ? "włączone, brama nie słucha w sieci (szczegóły po rozwinięciu)"
         : "wyłączone";
 
@@ -278,6 +509,7 @@ public sealed class NetworkViewModel : ObservableObject
     public async Task StartAsync(string ollamaUrl, string? gpuDescription)
     {
         _gpuDescription = gpuDescription;
+        CheckAddressesAtStart();
         var options = BuildOptions(ollamaUrl);
         var gateway = new GatewayServer(options);
         try
@@ -316,7 +548,8 @@ public sealed class NetworkViewModel : ObservableObject
         });
         RefreshTokens();
         gateway.Activity += (_, text) => Application.Current?.Dispatcher.InvokeAsync(() => AddActivity(text));
-        if (options.IsRemote && await CheckRemoteAsync(options.RemoteUrl!) is { } remote)
+        gateway.SharingStopped += (_, reason) => Application.Current?.Dispatcher.InvokeAsync(() => OnSharingStopped(reason));
+        if (options.IsRemote && await CheckRemoteAsync(options.RemoteUrl!, interactive: false) is { } remote)
         {
             // Nazwa z odpowiedzi tamtego komputera (adres w ustawieniach bywa samym IP).
             _settings.ComputeOnName = remote.Computer;
@@ -326,6 +559,7 @@ public sealed class NetworkViewModel : ObservableObject
         DescribeGateway();
         Notify();
         _ = UpdateFirewallTextAsync();
+        _ = ApplySlotsAsync();
     }
 
     /// <summary>Zmiana adresu Ollamy na tym PC (pole w Ustawieniach).</summary>
@@ -343,11 +577,75 @@ public sealed class NetworkViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// Udostępnianie zapisane jako włączone, a adresy sieci lokalnej są inne niż przy włączaniu (albo nieznane, np. po
+    /// aktualizacji z wersji bez tej kontroli) — wyłącza je; trzeba je świadomie włączyć ponownie.
+    /// </summary>
+    private void CheckAddressesAtStart()
+    {
+        if (!_shareOnLan || _startup.IsAutoTest)
+        {
+            return;
+        }
+
+        var now = LanAccess.Addresses(LanAccess.SharingNetworks());
+        var saved = _settings.ShareOnLanAddresses ?? [];
+        if (string.IsNullOrEmpty(_guestPassword) || saved.Count == 0 || !saved.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(now))
+        {
+            var reason = string.IsNullOrEmpty(_guestPassword)
+                ? "Udostępnianie wyłączone: brama wpuszcza teraz innych tylko z hasłem gościa i szyfrowaniem. Ustaw hasło dla gości i włącz udostępnianie ponownie."
+                : $"Udostępnianie wyłączone: adres sieciowy tego komputera jest inny niż przy włączaniu ({(saved.Count == 0 ? "nieznany" : string.Join(", ", saved))} → "
+                    + $"{(now.Count == 0 ? "brak sieci lokalnej" : string.Join(", ", now))}). Włącz je ponownie świadomie.";
+            _shareOnLan = false;
+            _settings.ShareOnLan = false;
+            _save();
+            ShareNotice = reason;
+            AddActivity(reason);
+            Application.Current?.Dispatcher.BeginInvoke(() => SharingStopped?.Invoke(this, reason));
+        }
+    }
+
+    /// <summary>Brama sama wyłączyła udostępnianie po zmianie adresu: zapisuje to w ustawieniach i pokazuje powód.</summary>
+    private void OnSharingStopped(string reason)
+    {
+        _shareOnLan = false;
+        _settings.ShareOnLan = false;
+        _save();
+        OnPropertyChanged(nameof(ShareOnLan));
+        ShareNotice = reason;
+        DescribeGateway();
+        Notify();
+        SharingStopped?.Invoke(this, reason);
+    }
+
+    /// <summary>Certyfikat do szyfrowania (z magazynu użytkownika Windows, tworzony przy pierwszym udostępnianiu); kontrola — tymczasowy.</summary>
+    private System.Security.Cryptography.X509Certificates.X509Certificate2? SharingCertificate()
+    {
+        if (_startup.IsAutoTest || (!_shareOnLan && _certificate is null))
+        {
+            return _certificate;
+        }
+
+        try
+        {
+            _certificate ??= GatewayCertificate.LoadOrCreate(Environment.MachineName);
+        }
+        catch (Exception e) when (e is System.Security.Cryptography.CryptographicException or UnauthorizedAccessException or PlatformNotSupportedException)
+        {
+            AddActivity("Nie odczytałem certyfikatu bramy z magazynu Windows (" + e.Message + ") — do końca uruchomienia szyfruję certyfikatem tymczasowym; goście zobaczą jego zmianę.");
+        }
+
+        return _certificate;
+    }
+
     private GatewayOptions BuildOptions(string ollamaUrl)
     {
-        var remote = _computeElsewhere ? TryNormalize(RemoteAddress) : null;
+        var remote = _computeElsewhere ? TryNormalize(_remoteAddress) : null;
         return new GatewayOptions
         {
+            GuestPassword = _guestPassword,
+            Certificate = SharingCertificate(),
+            Trust = RemoteGateways.Trust,
             // Kontrola bez klikania nie zajmuje portu użytkownika: dowolny wolny port, chyba że podano --port.
             Port = _startup.IsAutoTest ? _startup.Port ?? 0 : _settings.GatewayPort,
             DiscoveryPort = _startup.IsAutoTest ? 0 : GatewayOptions.DefaultDiscoveryPort,
@@ -356,6 +654,11 @@ public sealed class NetworkViewModel : ObservableObject
             RemoteName = remote is null ? null : _settings.ComputeOnName,
             ShareOnLan = _shareOnLan,
             MaxContextForOthers = _maxContextForOthers,
+            PreferredModel = _settings.PreferredModel,
+            AllowedModels = _settings.AllowedModels.ToList(),
+            Targets = SpareTargets(),
+            UseThisComputer = UseThisComputer,
+            Parallel = EffectiveSlots,
             GpuDescription = _gpuDescription,
             ReadTemperature = LokalneAI.Core.Hardware.GpuTemperature.Read,
             Version = typeof(NetworkViewModel).Assembly.GetName().Version?.ToString(3) ?? "?",
@@ -363,18 +666,37 @@ public sealed class NetworkViewModel : ObservableObject
         };
     }
 
-    private async Task ConnectAsync()
+    /// <summary>
+    /// Ustawia komputer główny z listy „Gdzie liczyć” (<paramref name="address"/>: nazwa albo IP; null = ten komputer). Inny komputer
+    /// najpierw sprawdza (szyfrowanie, hasło gościa — z pytaniem o nie) i dopiero potem przełącza bramę. Zwraca, czy się udało;
+    /// powód niepowodzenia jest w <see cref="RemoteDescription"/>.
+    /// </summary>
+    public async Task<bool> SetMainAsync(string? address)
     {
+        if (_busy)
+        {
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(address))
+        {
+            _computeElsewhere = false;
+            RemoteOk = true;
+            RemoteDescription = "";
+            await ApplyTargetAsync(null, null);
+            return true;
+        }
+
         string url;
         try
         {
-            url = GatewayServer.NormalizeUrl(RemoteAddress);
+            url = GatewayServer.NormalizeUrl(address);
         }
         catch (ArgumentException e)
         {
             RemoteOk = false;
             RemoteDescription = e.Message;
-            return;
+            return false;
         }
 
         _busy = true;
@@ -382,20 +704,16 @@ public sealed class NetworkViewModel : ObservableObject
         try
         {
             RemoteDescription = "Sprawdzam " + new Uri(url).Authority + "…";
-            var info = await CheckRemoteAsync(url);
+            var info = await CheckRemoteAsync(url, interactive: true);
             if (info is null)
             {
-                return;
+                return false;
             }
 
-            if (!_computeElsewhere)
-            {
-                _computeElsewhere = true;
-                OnPropertyChanged(nameof(ComputeElsewhere));
-                OnPropertyChanged(nameof(ComputeHere));
-            }
-
+            _computeElsewhere = true;
+            _remoteAddress = address.Trim();
             await ApplyTargetAsync(url, info.Computer);
+            return true;
         }
         finally
         {
@@ -404,20 +722,104 @@ public sealed class NetworkViewModel : ObservableObject
         }
     }
 
-    private async Task<PeerInfo?> CheckRemoteAsync(string url)
+    /// <summary>Lista komputerów albo zaznaczenia się zmieniły: brama dostaje nowe komputery zapasowe.</summary>
+    public async Task ApplyMachinesAsync()
     {
-        var probe = await GatewayServer.ProbeAsync(url, TimeSpan.FromSeconds(4));
-        if (probe.Info is null)
+        if (_gateway is not null)
+        {
+            await _gateway.ApplyAsync(_gateway.Options with { Targets = SpareTargets(), UseThisComputer = UseThisComputer });
+        }
+    }
+
+    /// <summary>
+    /// Inne zaznaczone komputery z listy (bez głównego — bramie to nie przeszkadza). Kontrola bez klikania nie sięga do komputerów
+    /// z ustawień użytkownika: bierze tylko dalsze adresy z <c>--cel a,b</c>.
+    /// </summary>
+    private IReadOnlyList<ComputeTarget> SpareTargets()
+    {
+        var addresses = _startup.IsAutoTest
+            ? _trialTargets.Select(a => (Address: a, Name: (string?)null))
+            : _settings.AgentMachines.Where(m => m.Enabled).Select(m => (m.Address, m.Name));
+        var list = new List<ComputeTarget>();
+        foreach (var (address, name) in addresses)
+        {
+            if (TryNormalize(address) is { } url)
+            {
+                list.Add(new ComputeTarget(url, name));
+            }
+        }
+
+        return list;
+    }
+
+    /// <summary>Ten komputer liczy zamiast zajętego głównego (w kontroli bez klikania — nie, żeby wynik zależał tylko od <c>--cel</c>).</summary>
+    private bool UseThisComputer => !_startup.IsAutoTest && _settings.AgentsUseThisComputer;
+
+    /// <summary>Gniazda bramy: z ustawień albo dobrane do pamięci karty; w kontroli zawsze 1.</summary>
+    private int EffectiveSlots => _startup.IsAutoTest ? 1
+        : _settings.GatewaySlots > 0 ? _settings.GatewaySlots
+        : AppSettings.SlotsFor(LokalneAI.Core.ModelChooser.ParseGpuGb(_gpuDescription));
+
+    /// <summary>
+    /// Sprawdza bramę innego komputera: szyfrowanie z przypiętym certyfikatem i hasło gościa. Z <paramref name="interactive"/>
+    /// (kliknięcie „Połącz”) pyta o zgodę na zmieniony certyfikat i o brakujące albo złe hasło (zapis w Menedżerze poświadczeń).
+    /// </summary>
+    private async Task<PeerInfo?> CheckRemoteAsync(string url, bool interactive)
+    {
+        interactive &= !_startup.IsAutoTest;
+        var uri = new Uri(url);
+        var probe = await GatewayServer.ProbeAsync(url, TimeSpan.FromSeconds(4), RemoteGateways.Trust, checkPassword: true);
+        var owner = Application.Current?.MainWindow;
+        if (interactive && probe.CertificateChanged && probe.Fingerprint is { } fingerprint)
+        {
+            var answer = MessageBox.Show(owner!,
+                probe.Error + "\n\nOdcisk teraz: " + GatewayCertificate.Describe(fingerprint)
+                + "\n\nZaufać nowemu certyfikatowi? Wybierz „Tak” tylko wtedy, gdy ten sam odcisk widać na tamtym komputerze (Ustawienia → Udostępnianie).",
+                "Certyfikat innego komputera się zmienił", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+            if (answer == MessageBoxResult.Yes)
+            {
+                RemoteGateways.Trust.Accept(GatewayTrust.Key(uri), fingerprint);
+                probe = await GatewayServer.ProbeAsync(url, TimeSpan.FromSeconds(4), RemoteGateways.Trust, checkPassword: true);
+            }
+        }
+
+        if (probe.Info is { } peer)
+        {
+            RemoteGateways.Remember(uri.Host, peer.Computer);
+        }
+
+        if (interactive && probe.PasswordRejected && probe.Info is { } asking)
+        {
+            var label = (RemoteGateways.HasPassword(uri) ? $"{asking.Computer} nie przyjął zapisanego hasła gościa. " : $"{asking.Computer} wpuszcza inne komputery tylko z hasłem gościa. ")
+                + $"Wpisz hasło ustawione na {asking.Computer} (Ustawienia → Udostępnianie). Zapiszę je w Menedżerze poświadczeń Windows (typ „Amadeusz”).";
+            if (TextPrompt.AskPassword(owner, "Hasło gościa — " + asking.Computer, label) is { } password)
+            {
+                var error = RemoteGateways.SavePassword(uri, password);
+                if (error is not null)
+                {
+                    RemoteOk = false;
+                    RemoteDescription = "✗ " + error;
+                    return null;
+                }
+
+                probe = await GatewayServer.ProbeAsync(url, TimeSpan.FromSeconds(4), RemoteGateways.Trust, checkPassword: true);
+            }
+        }
+
+        if (probe.Info is null || probe.PasswordRejected)
         {
             RemoteOk = false;
-            RemoteDescription = "✗ " + probe.Error;
+            RemoteDescription = "✗ " + probe.Error
+                + (probe.PasswordRejected && probe.Error?.Contains("Menedżer", StringComparison.Ordinal) != true
+                    ? " Hasło: Ustawienia → Menedżer poświadczeń, typ „Amadeusz”, adres " + uri.Host + "."
+                    : "");
             return null;
         }
 
         if (probe.Info.Computer == Environment.MachineName && !_startup.IsAutoTest)
         {
             RemoteOk = false;
-            RemoteDescription = "✗ To ten komputer. Wybierz „Na tym komputerze” albo podaj adres innego.";
+            RemoteDescription = "✗ To ten komputer — jest już w pierwszym wierszu listy.";
             return null;
         }
 
@@ -431,7 +833,10 @@ public sealed class NetworkViewModel : ObservableObject
         RemoteOk = true;
         RemoteGpu = probe.Info.Gpu;
         RemoteMaxContext = probe.Info.MaxContext > 0 ? probe.Info.MaxContext : null;
-        RemoteDescription = "✓ " + probe.Info.Describe() + $" · kontekst do {probe.Info.MaxContext}";
+        RemoteDescription = "✓ główny: " + AgentMachinesViewModel.Describe(probe.Info) + " · połączenie szyfrowane"
+            + (probe.FirstContact && probe.Fingerprint is { } first
+                ? " · pierwsze połączenie — zapamiętałem odcisk certyfikatu " + GatewayCertificate.Describe(first[..16]) + "… (porównaj z Ustawieniami → Udostępnianie na " + probe.Info.Computer + ")"
+                : "");
         return probe.Info;
     }
 
@@ -441,7 +846,7 @@ public sealed class NetworkViewModel : ObservableObject
         _settings.ComputeOnName = name;
         if (url is not null)
         {
-            _settings.RemoteAddress = RemoteAddress.Trim();
+            _settings.RemoteAddress = _remoteAddress.Trim();
         }
         else
         {
@@ -451,22 +856,11 @@ public sealed class NetworkViewModel : ObservableObject
 
         if (_gateway is not null)
         {
-            await _gateway.ApplyAsync(_gateway.Options with { RemoteUrl = url, RemoteName = name });
+            await _gateway.ApplyAsync(_gateway.Options with { RemoteUrl = url, RemoteName = name, Targets = SpareTargets(), UseThisComputer = UseThisComputer });
         }
 
         Notify();
         await _onTargetChanged();
-    }
-
-    private async Task UsePeerAsync(PeerInfo? peer)
-    {
-        if (peer is null)
-        {
-            return;
-        }
-
-        RemoteAddress = peer.Address + (peer.Port == GatewayOptions.DefaultPort ? "" : ":" + peer.Port.ToString(CultureInfo.InvariantCulture));
-        await ConnectAsync();
     }
 
     private async Task FindAsync()
@@ -484,7 +878,7 @@ public sealed class NetworkViewModel : ObservableObject
 
             SearchText = Peers.Count == 0
                 ? "Nie znalazłem komputerów, które udostępniają model w tej podsieci. Adres możesz też wpisać ręcznie."
-                : $"Znalezione: {Peers.Count}. Kliknij „Użyj”.";
+                : $"Znalezione: {Peers.Count}. „Dodaj” dopisuje komputer do listy.";
         }
         catch (System.Net.Sockets.SocketException e)
         {
@@ -508,8 +902,13 @@ public sealed class NetworkViewModel : ObservableObject
             await _gateway.ApplyAsync(_gateway.Options with
             {
                 ShareOnLan = _shareOnLan,
+                GuestPassword = _guestPassword,
+                Certificate = SharingCertificate(),
                 Port = _startup.IsAutoTest ? _gateway.Options.Port : _settings.GatewayPort,
                 MaxContextForOthers = _maxContextForOthers,
+                PreferredModel = _settings.PreferredModel,
+                AllowedModels = _settings.AllowedModels.ToList(),
+                Parallel = EffectiveSlots,
             });
         }
         catch (GatewayException e)
@@ -561,10 +960,15 @@ public sealed class NetworkViewModel : ObservableObject
         }
 
         var subnet = LanAccess.Describe(_gateway.Networks);
-        GatewayText = _gateway.IsListeningOnLan
-            ? $"Udostępniam: inne komputery z podsieci {subnet} mogą liczyć na tym PC. Adres dla nich: {Environment.MachineName} (port {_gateway.Port})."
+        GatewayText = _gateway.IsListeningOnLan && _gateway.Options.LoopbackCountsAsLan
+            ? $"Próba udostępniania (kontrola bez klikania): „inne komputery” tylko z tego PC przez {_gateway.LanUrl} (HTTPS, z hasłem gościa); w sieci nic nie jest otwarte."
+            : _gateway.IsListeningOnLan
+            ? $"Udostępniam (szyfrowane, z hasłem gościa): inne komputery z podsieci {subnet} mogą liczyć na tym PC. Adres dla nich: "
+                + $"{Environment.MachineName} (port {_gateway.LanPort}). Słucham tylko na: {string.Join(", ", LanAccess.Addresses(_gateway.Networks))} — "
+                + "zmiana adresu wyłączy udostępnianie."
             : _gateway.LanError ?? $"Nie udostępniam. Brama działa tylko dla programów na tym komputerze (port {_gateway.Port}).";
         OnPropertyChanged(nameof(ShareSummary));
+        OnPropertyChanged(nameof(CertificateText));
     }
 
     private void RefreshQueue()
@@ -699,6 +1103,28 @@ public sealed class NetworkViewModel : ObservableObject
         catch (ArgumentException)
         {
             return null;
+        }
+    }
+}
+
+/// <summary>Model Ollamy tego komputera z polem „wolno liczyć innym komputerom” (Ustawienia → Udostępnianie).</summary>
+public sealed class AllowedModelRow(NetworkViewModel owner, string name, bool isAllowed) : ObservableObject
+{
+    private bool _isAllowed = isAllowed;
+
+    public string Name { get; } = name;
+
+    public string Display => ModelItem.ShortName(Name);
+
+    public bool IsAllowed
+    {
+        get => _isAllowed;
+        set
+        {
+            if (SetProperty(ref _isAllowed, value))
+            {
+                owner.CommitAllowedModels();
+            }
         }
     }
 }

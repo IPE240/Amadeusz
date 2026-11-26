@@ -22,7 +22,7 @@ public sealed record GatewayOptions
     public string OllamaUrl { get; init; } = "http://127.0.0.1:11434";
 
     /// <summary>
-    /// Brama innego komputera, na którym mają liczyć programy z tego PC, np. <c>http://PC-ODS12:11435</c>.
+    /// Brama innego komputera, na którym mają liczyć programy z tego PC, np. <c>https://PC-ODS12:11435</c>.
     /// Null albo pusty = liczy ten komputer.
     /// </summary>
     public string? RemoteUrl { get; init; }
@@ -30,14 +30,49 @@ public sealed record GatewayOptions
     /// <summary>Nazwa komputera z <see cref="RemoteUrl"/> do komunikatów (z jego <c>/lokalneai/info</c>).</summary>
     public string? RemoteName { get; init; }
 
-    /// <summary>Przyjmuj zapytania z innych komputerów z tej samej podsieci. Wyłączone: port słucha tylko na 127.0.0.1.</summary>
+    /// <summary>
+    /// Przyjmuj zapytania z innych komputerów z tej samej podsieci (HTTPS na adresach sieci lokalnej, z hasłem gościa).
+    /// Wyłączone: port słucha tylko na 127.0.0.1.
+    /// </summary>
     public bool ShareOnLan { get; init; }
 
     /// <summary>Ile zapytań naraz idzie do Ollamy tego PC. Powinno odpowiadać <c>OLLAMA_NUM_PARALLEL</c> (domyślnie 1).</summary>
     public int Parallel { get; init; } = 1;
 
-    /// <summary>Największy kontekst (<c>num_ctx</c>), jaki mogą zamówić inne komputery. Większy dostaje błąd, nie obcięcie.</summary>
+    /// <summary>
+    /// Kontekst tego komputera (<c>num_ctx</c>): największy, jaki mogą zamówić inne komputery (większy dostaje błąd, nie obcięcie),
+    /// i stały kontekst zapytań z modelem domyślnym (<see cref="GatewayModels.DefaultAlias"/>) — jeden rozmiar, żeby Ollama nie
+    /// przeładowywała modelu.
+    /// </summary>
     public int MaxContextForOthers { get; init; } = 16384;
+
+    /// <summary>
+    /// Model domyślny tego komputera: liczy zapytania z modelem <see cref="GatewayModels.DefaultAlias"/>. Null = pierwszy z modeli,
+    /// które woli pytający (nagłówek <see cref="GatewayModels.PreferredHeader"/>), jaki jest w Ollamie; bez nich model już wczytany.
+    /// </summary>
+    public string? PreferredModel { get; init; }
+
+    /// <summary>
+    /// Modele, które wolno liczyć innym komputerom: dokładne nazwy z Ollamy (<see cref="GatewayModels.Exact"/> — <c>bielik</c> to
+    /// <c>bielik:latest</c>, ale nie <c>bielik:11b</c>). Pusta = wszystkie. Model domyślny jest dozwolony zawsze. Z niepustą listą
+    /// goście widzą na listach modeli (<c>/api/tags</c>, <c>/api/ps</c>, <c>/v1/models</c>) i w <c>/api/show</c> tylko te modele.
+    /// </summary>
+    public IReadOnlyList<string> AllowedModels { get; init; } = [];
+
+    /// <summary>
+    /// Inne komputery zaznaczone na liście „Gdzie liczyć” (poza <see cref="RemoteUrl"/>): gdy komputer główny jest zajęty, zapytanie
+    /// z tego PC idzie do wolnego z nich, który je obsłuży (model, pamięć karty, kontekst). Pusta = tylko komputer główny.
+    /// </summary>
+    public IReadOnlyList<ComputeTarget> Targets { get; init; } = [];
+
+    /// <summary>Gdy liczy inny komputer (<see cref="RemoteUrl"/>): ten PC też może liczyć zamiast zajętego głównego.</summary>
+    public bool UseThisComputer { get; init; } = true;
+
+    /// <summary>
+    /// Po ilu sekundach liczenia komputer główny uchodzi za zajęty długim zadaniem: krócej — zapytanie czeka na niego (model jest
+    /// tam w pamięci), dłużej — idzie do wolnego komputera, choćby musiał dopiero wczytać model.
+    /// </summary>
+    public int BusyAfterSeconds { get; init; } = 5;
 
     /// <summary>Jak długo model zostaje w pamięci karty po zapytaniu z innego komputera (zamiast wartości od klienta).</summary>
     public string KeepAliveForOthers { get; init; } = "5m";
@@ -63,8 +98,27 @@ public sealed record GatewayOptions
     /// <summary>Wersja programu do <c>/lokalneai/info</c>.</summary>
     public string Version { get; init; } = typeof(GatewayOptions).Assembly.GetName().Version?.ToString(3) ?? "?";
 
-    /// <summary>Tylko do prób na jednym komputerze: połączenia z 127.0.0.1 traktuj jak z innego PC w podsieci.</summary>
+    /// <summary>
+    /// Tylko do prób na jednym komputerze: drugi port na 127.0.0.1 (HTTPS, <see cref="GatewayServer.LanUrl"/>; <see cref="Port"/> + 1,
+    /// przy porcie 0 dowolny) gra „sieć” — zapytania przez niego są traktowane jak z innego PC w podsieci (hasło gościa, limity),
+    /// bez okna zapory Windows.
+    /// </summary>
     public bool LoopbackCountsAsLan { get; init; }
+
+    /// <summary>
+    /// Hasło, na które ten komputer wpuszcza gości (inne komputery). Bez hasła brama nie udostępnia w sieci, nawet przy
+    /// <see cref="ShareOnLan"/>. Program bierze je z Menedżera poświadczeń Windows.
+    /// </summary>
+    public string? GuestPassword { get; init; }
+
+    /// <summary>Certyfikat do HTTPS dla innych komputerów (<see cref="GatewayCertificate.LoadOrCreate"/>); null = tymczasowy, tylko w pamięci.</summary>
+    public System.Security.Cryptography.X509Certificates.X509Certificate2? Certificate { get; init; }
+
+    /// <summary>
+    /// Połączenia z bramami innych komputerów (przypięte certyfikaty, hasła gościa) przy liczeniu gdzie indziej. Null = odciski
+    /// tylko w pamięci i bez hasła. Ustawiane raz, przy tworzeniu bramy.
+    /// </summary>
+    public GatewayTrust? Trust { get; init; }
 
     /// <summary>Podmiana HTTP do Ollamy i innych bram (testy). Null = zwykłe połączenie.</summary>
     public HttpMessageHandler? UpstreamHandler { get; init; }

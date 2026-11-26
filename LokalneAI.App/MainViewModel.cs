@@ -85,6 +85,14 @@ public sealed class MainViewModel : ObservableObject
             _settings.Model = options.Model;
         }
 
+        // Decyzja użytkownika z 2026-11-26: po aktualizacji każdy raz przechodzi na model „domyślny” (potem może wrócić do swojego).
+        if (!_settings.DefaultModelMigrated && !options.IsAutoTest)
+        {
+            _settings.Model = AppSettings.DefaultModelAlias;
+            _settings.ModelProvider = null;
+            _settings.DefaultModelMigrated = true;
+        }
+
         _systemPrompt = _settings.SystemPrompt;
         _temperatureText = _settings.Temperature.ToString("0.0##", Pl);
         _contextLength = _settings.ContextLength;
@@ -103,18 +111,35 @@ public sealed class MainViewModel : ObservableObject
 
         _client = _local;
         _ollamaUrl = _local.BaseUrl;
-        Network = new NetworkViewModel(_settings, options, OnComputeTargetChangedAsync);
+        var vault = new CredentialVault();
+        RemoteGateways.Initialize(vault, _settings, SaveSettings, options.IsAutoTest, options.GuestPassword);
+        Network = new NetworkViewModel(_settings, options, OnComputeTargetChangedAsync, SaveSettings);
         Network.Queue.CollectionChanged += (_, _) => ShowChatQueuePosition();
         Network.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(NetworkViewModel.ComputeWhereText))
             {
                 OnPropertyChanged(nameof(ComputeWhereText));
+                OnPropertyChanged(nameof(ComputeSummary));
             }
         };
         Cloud = new CloudViewModel(_settings, _keys, RebuildModels, SaveSettings);
-        Credentials = new CredentialsViewModel(new CredentialVault(), _settings, _keys, SaveSettings);
-        Agents = new AgentMachinesViewModel(_settings, SaveSettings);
+        Credentials = new CredentialsViewModel(vault, _settings, _keys, SaveSettings);
+        Agents = new AgentMachinesViewModel(_settings, SaveSettings) { SelectMain = Network.SetMainAsync };
+        Agents.Changed += (_, _) => _ = Network.ApplyMachinesAsync();
+        Agents.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(AgentMachinesViewModel.Summary))
+            {
+                OnPropertyChanged(nameof(ComputeSummary));
+            }
+        };
+        Network.PeerChosen += (_, peer) => Agents.AddPeer(peer);
+        Network.ModelSettingsChanged += (_, _) =>
+        {
+            DescribeThisComputer();
+            RebuildModels();
+        };
         if (_settings.AddDefaultSkills(ProfilesFolder.List(ProfilesFolder.Find())))
         {
             SaveSettings(); // np. nowa umiejętność „formatowanie” dopisana raz do profili i do wyboru w zakładce Code
@@ -133,6 +158,7 @@ public sealed class MainViewModel : ObservableObject
         RefreshCommand = new RelayCommand(RefreshAsync, () => !IsBusy);
         PullCommand = new RelayCommand(PullAsync, () => !IsBusy && CanPull);
         StartOllamaCommand = new RelayCommand(StartOllamaAsync, () => !IsBusy && CanStartOllama);
+        CheckOllamaUpdateCommand = new RelayCommand(() => CheckOllamaUpdatesAsync(force: true));
         UnloadCommand = new RelayCommand(UnloadAsync, () => !IsBusy);
         ClearCommand = new RelayCommand(Clear, () => !IsBusy && Exchanges.Count > 0);
         CopyInstallCommand = new RelayCommand(CopyInstallCommandToClipboard);
@@ -208,7 +234,7 @@ public sealed class MainViewModel : ObservableObject
             else if (Network.RemoteUrl is { } url)
             {
                 source = url;
-                var probe = await LokalneAI.Gateway.GatewayServer.ProbeAsync(url, TimeSpan.FromSeconds(3));
+                var probe = await LokalneAI.Gateway.GatewayServer.ProbeAsync(url, TimeSpan.FromSeconds(3), RemoteGateways.Trust, checkPassword: false);
                 celsius = probe.Info?.Temperature;
             }
             else
@@ -313,8 +339,55 @@ public sealed class MainViewModel : ObservableObject
     /// <summary>Zakładka Code zmieniła przełącznik kroków — odśwież pole w Ustawieniach.</summary>
     public void RefreshShowSteps() => OnPropertyChanged(nameof(ShowSteps));
 
-    /// <summary>Ustawienia → Gdzie liczyć → Komputery dla podagentów.</summary>
+    /// <summary>Ustawienia → Gdzie liczyć: lista komputerów (ten i inne, zaznaczone, główny).</summary>
     public AgentMachinesViewModel Agents { get; }
+
+    /// <summary>Nagłówek zwiniętej sekcji „Gdzie liczyć”: „Liczy: ten komputer · zapasowe: 2”.</summary>
+    public string ComputeSummary => Network.ComputeWhereText + " · " + Agents.Summary;
+
+    /// <summary>Opis wiersza „Ten komputer” na liście: karta, model domyślny, kontekst.</summary>
+    private void DescribeThisComputer()
+        => Agents.ThisComputerText = (_gpuDescription ?? "karta nieznana — model policzy procesor") + " · " + Network.ThisComputerModelText;
+
+    /// <summary>Modele Ollamy tego komputera (nie komputera głównego) do ustawień „Model domyślny” i „wolno liczyć innym”.</summary>
+    private async Task LoadThisComputerModelsAsync()
+    {
+        try
+        {
+            var models = await _local.ListModelsAsync();
+            Network.SetLocalModels(models.Where(ModelChooser.IsChatModel).Select(m => m.Name));
+        }
+        catch (OllamaException)
+        {
+            // Ollama tego komputera nie działa — listy zostają puste; „Sprawdź” Ollamy odświeży je później.
+        }
+    }
+
+    /// <summary>
+    /// Kontekst komputera głównego dla modelu „domyślny” (stały; brama odrzuca większy): ten komputer — z Udostępniania, inny —
+    /// z jego odpowiedzi. Null = nie wiadomo.
+    /// </summary>
+    private int? MainMachineContext => Network.IsRemote ? Network.RemoteMaxContext : _settings.MaxContextForOthers;
+
+    /// <summary>Kontekst zapytania czatu: w trybie „domyślny” nie więcej, niż ma komputer główny.</summary>
+    private int ChatContextLength => SelectedModel?.IsDefault == true && MainMachineContext is int max ? Math.Min(ContextLength, max) : ContextLength;
+
+    /// <summary>
+    /// Nazwa modelu do zapytania. „domyślny” zamienia brama; gdy brama okna nie działa (czat prosto do Ollamy), zamienia go okno:
+    /// model domyślny z ustawień, potem pierwszy z <see cref="AppSettings.FallbackModels"/>, potem pierwszy z listy.
+    /// </summary>
+    private string RequestModelName(ModelItem selected)
+    {
+        if (!selected.IsDefault || Network.GatewayUrl is not null)
+        {
+            return selected.Name;
+        }
+
+        return _localModels.FirstOrDefault(m => ModelChooser.SameModel(m.Name, _settings.PreferredModel))?.Name
+            ?? AppSettings.FallbackModels.Select(k => _localModels.FirstOrDefault(m => ModelChooser.SameModel(m.Name, k))?.Name).FirstOrDefault(n => n is not null)
+            ?? _localModels.FirstOrDefault()?.Name
+            ?? selected.Name;
+    }
 
     /// <summary>Gwiazdka na liście modeli: ulubione są na górze.</summary>
     public RelayCommand<ModelItem> ToggleFavoriteCommand { get; }
@@ -336,6 +409,118 @@ public sealed class MainViewModel : ObservableObject
         : Network.IsRemote
         ? $"Wpisz pytanie na dole i naciśnij Enter albo „Wyślij”.\nOdpowiedź policzy komputer {Network.ComputerName}; rozmowa zostaje na tym komputerze."
         : "Wpisz pytanie na dole i naciśnij Enter albo „Wyślij”.\nOdpowiedź liczy model na tym komputerze, bez internetu.";
+
+    /// <summary>Ustawienia → Ollama: „Sprawdź teraz” (nowa wersja na GitHubie, wersja inna niż sprawdzona).</summary>
+    public RelayCommand CheckOllamaUpdateCommand { get; }
+
+    /// <summary>Okno ma pokazać okienko o wersji Ollamy (nowa na GitHubie albo zainstalowana inna niż sprawdzona).</summary>
+    public event EventHandler<OllamaNotice>? OllamaNoticeRequested;
+
+    /// <summary>„Sprawdzaj nowe wersje Ollamy” (raz dziennie).</summary>
+    public bool OllamaUpdateCheck
+    {
+        get => _settings.OllamaUpdateCheck;
+        set
+        {
+            if (_settings.OllamaUpdateCheck != value)
+            {
+                _settings.OllamaUpdateCheck = value;
+                OnPropertyChanged();
+                SaveSettings();
+            }
+        }
+    }
+
+    /// <summary>„Zainstalowana 0.40.18 · Amadeusz sprawdzony z 0.40.16 · najnowsza 0.41.0 (sprawdzone 25.11 09:12)”.</summary>
+    public string OllamaVersionText
+    {
+        get
+        {
+            var approved = _settings.OllamaApprovedVersion ?? OllamaReleases.TestedVersion;
+            var parts = new List<string> { "Zainstalowana: " + (_ollamaInstalled ?? "?"), "Amadeusz sprawdzony z: " + approved };
+            if (_ollamaLatest is not null)
+            {
+                parts.Add("najnowsza na GitHubie: " + _ollamaLatest.Version);
+            }
+
+            if (_settings.OllamaUpdateCheckedAt is { } at)
+            {
+                parts.Add("sprawdzone " + at.ToLocalTime().ToString("dd.MM HH:mm", CultureInfo.GetCultureInfo("pl-PL")));
+            }
+
+            return string.Join(" · ", parts) + ". Kopia działającego instalatora: narzedzia\\kopia_ollamy.ps1 (serwer biura).";
+        }
+    }
+
+    private string? _ollamaInstalled;
+    private OllamaRelease? _ollamaLatest;
+
+    /// <summary>
+    /// Raz dziennie (albo „Sprawdź teraz”): wersja zainstalowanej Ollamy, ostatnia na GitHubie i ta, z którą Amadeusz był sprawdzony.
+    /// Nowsza na GitHubie albo zainstalowana inna niż sprawdzona (Ollama aktualizuje się też sama) = okienko w oknie.
+    /// </summary>
+    private async Task CheckOllamaUpdatesAsync(bool force)
+    {
+        try
+        {
+            _ollamaInstalled = OllamaReleases.Normalize(await _local.GetVersionAsync());
+        }
+        catch (Exception e) when (e is OllamaException or HttpRequestException or TaskCanceledException)
+        {
+            _ollamaInstalled = null;
+        }
+
+        OnPropertyChanged(nameof(OllamaVersionText));
+        if (_options.IsAutoTest || (!force && !_settings.OllamaUpdateCheck))
+        {
+            return; // kontrola bez klikania: bez GitHuba i bez okienka
+        }
+
+        var now = DateTimeOffset.Now;
+        if (force || _settings.OllamaUpdateCheckedAt is not { } last || now - last > TimeSpan.FromHours(20))
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+            _ollamaLatest = await OllamaReleases.LatestAsync(http) ?? _ollamaLatest;
+            _settings.OllamaUpdateCheckedAt = now;
+            SaveSettings();
+        }
+
+        OnPropertyChanged(nameof(OllamaVersionText));
+        var approved = OllamaReleases.Normalize(_settings.OllamaApprovedVersion) ?? OllamaReleases.TestedVersion;
+        var changed = _ollamaInstalled is not null && _ollamaInstalled != approved;
+        var newer = _ollamaLatest is { } latest && OllamaReleases.IsNewer(latest.Version, _ollamaInstalled ?? approved)
+            && (force || latest.Version != _settings.OllamaSkippedVersion);
+        if (changed || newer)
+        {
+            OllamaNoticeRequested?.Invoke(this, new OllamaNotice(_ollamaInstalled, approved, newer ? _ollamaLatest : null, changed));
+        }
+        else if (force)
+        {
+            StatusText = _ollamaLatest is null
+                ? "Nie udało się sprawdzić GitHuba (brak internetu albo limit zapytań). Zainstalowana Ollama: " + (_ollamaInstalled ?? "?") + "."
+                : $"Ollama {_ollamaInstalled ?? "?"} — najnowsza i sprawdzona z Amadeuszem.";
+        }
+    }
+
+    /// <summary>Wybór z okienka o Ollamie.</summary>
+    internal void ApplyOllamaChoice(OllamaNotice notice, OllamaChoice choice)
+    {
+        switch (choice)
+        {
+            case OllamaChoice.Approve when notice.Installed is not null:
+                _settings.OllamaApprovedVersion = notice.Installed;
+                break;
+            case OllamaChoice.Skip when notice.Latest is not null:
+                _settings.OllamaSkippedVersion = notice.Latest.Version;
+                break;
+            case OllamaChoice.OpenRelease when notice.Latest is not null:
+                Process.Start(new ProcessStartInfo(notice.Latest.Url) { UseShellExecute = true });
+                break;
+        }
+
+        SaveSettings();
+        OnPropertyChanged(nameof(OllamaVersionText));
+    }
 
     /// <summary>Opis bramy w Ustawieniach.</summary>
     public string GatewayHint => Network.GatewayUrl is { } url
@@ -608,12 +793,19 @@ public sealed class MainViewModel : ObservableObject
             _gpuName = card?.Name;
             _gpuDescription = card?.Describe();
             _gpuGb = card?.TotalMiB is int mib ? mib / 1024.0 : null;
-            Agents.ThisComputerText = card is null ? "Ten komputer (karta nieznana — model policzy procesor)" : "Ten komputer (" + card.Describe() + ")";
-            _ = Agents.CheckAllAsync();
             GpuText = card is null ? "Nie wykryłem karty graficznej — model policzy procesor" : "Karta: " + card.Describe();
             await Network.StartAsync(_local.BaseUrl, card?.Describe());
+            DescribeThisComputer();
+            Agents.SyncMain(Network.RemoteUrl);
+            if (!_options.IsAutoTest)
+            {
+                _ = Agents.CheckAllAsync(); // kontrola bez klikania nie sięga do komputerów z ustawień użytkownika
+            }
+
+            _ = LoadThisComputerModelsAsync();
             UseGateway();
             await RefreshAsync();
+            _ = CheckOllamaUpdatesAsync(force: false);
         }
         finally
         {
@@ -657,7 +849,7 @@ public sealed class MainViewModel : ObservableObject
             RebuildModels();
             var hiddenCloud = all.Count - _localModels.Count;
 
-            if (_settings.ModelProvider is not null || _localModels.Any(m => SameModel(m.Name, wanted)))
+            if (_settings.ModelProvider is not null || wanted == AppSettings.DefaultModelAlias || _localModels.Any(m => SameModel(m.Name, wanted)))
             {
                 CanPull = false;
                 BannerText = hiddenCloud > 0 ? $"Ukryto modele z chmury Ollamy ({hiddenCloud}): liczy je ollama.com, a z chmury wolno tylko Claude, GPT i Gemini." : "";
@@ -806,9 +998,10 @@ public sealed class MainViewModel : ObservableObject
             return;
         }
 
-        var model = selected.Name;
+        var model = RequestModelName(selected);
+        var chatContext = ChatContextLength;
         var messages = BuildMessages(question);
-        var exchange = new ExchangeViewModel(question, model, Network.IsRemote ? Network.ComputerName : null) { ImagesNote = ImagesNote };
+        var exchange = new ExchangeViewModel(question, selected.IsDefault ? selected.Display : model, Network.IsRemote ? Network.ComputerName : null) { ImagesNote = ImagesNote };
         Exchanges.Add(exchange);
         Question = "";
         IsBusy = true;
@@ -816,7 +1009,7 @@ public sealed class MainViewModel : ObservableObject
 
         // Komunikat o ładowaniu tylko wtedy, gdy modelu naprawdę nie ma w pamięci (albo ma inny kontekst — Ollama go przeładuje).
         var loaded = await TryGetRunningAsync(model);
-        exchange.Stats = loaded != null && (loaded.ContextLength is null || loaded.ContextLength == ContextLength)
+        exchange.Stats = loaded != null && (loaded.ContextLength is null || loaded.ContextLength == chatContext || selected.IsDefault)
             ? "Model liczy…"
             : "Ładuję model do pamięci karty… (po przerwie albo zmianie kontekstu trwa to kilka–kilkanaście sekund)";
 
@@ -827,7 +1020,7 @@ public sealed class MainViewModel : ObservableObject
         {
             Model = model,
             Messages = messages,
-            Options = new ChatOptions { Temperature = temperature, NumCtx = ContextLength, NumPredict = MaxAnswerTokens },
+            Options = new ChatOptions { Temperature = temperature, NumCtx = chatContext, NumPredict = MaxAnswerTokens },
             // Bez „myślenia”, jak w zakładce Code: qwen3.5 myślał po kilkadziesiąt sekund, a raz wpadł w pętlę bez końca.
             Think = false,
         };
@@ -939,7 +1132,7 @@ public sealed class MainViewModel : ObservableObject
             OllamaUrl = _client.BaseUrl,
             ComputeWhere = selected?.Cloud is { } cloud ? "liczy: chmura " + cloud.Name
                 : Network.IsRemote ? "liczy: " + Network.ComputerName : "liczy: ten komputer",
-            Model = selected?.Name ?? _settings.Model,
+            Model = selected is null ? _settings.Model : RequestModelName(selected),
             ModelLabel = selected?.Label ?? ModelItem.ShortName(_settings.Model),
             Cloud = selected?.Cloud,
             ModelBrush = selected?.NameBrush,
@@ -970,6 +1163,12 @@ public sealed class MainViewModel : ObservableObject
     /// </summary>
     internal int HarnessContextLength(bool code = false)
     {
+        // Model „domyślny” liczy ze stałym kontekstem komputera głównego — sesja musi planować prompt na dokładnie tyle.
+        if (SelectedModel?.IsDefault == true && MainMachineContext is int fixedContext)
+        {
+            return fixedContext;
+        }
+
         var wanted = code && _settings.CodeContextLength > 0 ? _settings.CodeContextLength : Math.Max(16384, ContextLength);
         return Network.IsRemote && Network.RemoteMaxContext is int max && wanted > max ? max : wanted;
     }
@@ -1099,7 +1298,8 @@ public sealed class MainViewModel : ObservableObject
                 : new OllamaLlmClient(new OllamaOptions
                 {
                     Url = _client.BaseUrl,
-                    Model = selected.Name,
+                    Model = RequestModelName(selected),
+                    Headers = new Dictionary<string, string> { [LokalneAI.Gateway.GatewayModels.PreferredHeader] = LokalneAI.Gateway.GatewayModels.EncodeList(AppSettings.FallbackModels) },
                     ContextLength = HarnessContextLength(),
                     Temperature = temperature,
                     KeepAlive = "10m",
@@ -1239,6 +1439,11 @@ public sealed class MainViewModel : ObservableObject
         var previous = SelectedModel?.Key;
         var favorites = new HashSet<string>(_settings.FavoriteModels, StringComparer.OrdinalIgnoreCase);
         var items = _localModels.Select(m => new ModelItem(m)).ToList();
+        if (_localModels.Count > 0 || !Network.IsRemote)
+        {
+            items.Insert(0, DefaultModelItem());
+        }
+
         foreach (var chosen in _settings.CloudModels)
         {
             if (CloudProvider.Find(chosen.Provider) is { } provider)
@@ -1280,10 +1485,28 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
-    /// <summary>Ulubione na górze; dalej modele lokalne alfabetycznie, potem chmura: Anthropic, OpenAI, Google.</summary>
+    /// <summary>Pozycja „domyślny” z dopiskiem, czym policzy komputer główny (gdy to wiadomo).</summary>
+    private ModelItem DefaultModelItem()
+    {
+        if (Network.IsRemote)
+        {
+            return ModelItem.Default("model komputera " + Network.ComputerName, seesImages: false);
+        }
+
+        var preferred = _localModels.FirstOrDefault(m => ModelChooser.SameModel(m.Name, _settings.PreferredModel))
+            ?? (string.IsNullOrEmpty(_settings.PreferredModel)
+                ? AppSettings.FallbackModels.Select(k => _localModels.FirstOrDefault(m => ModelChooser.SameModel(m.Name, k))).FirstOrDefault(m => m is not null)
+                : null);
+        return ModelItem.Default(
+            preferred is null ? "model komputera, który liczy" : ModelItem.ShortName(preferred.Name) + ", kontekst " + _settings.MaxContextForOthers.ToString(CultureInfo.InvariantCulture),
+            preferred?.Capabilities?.Contains("vision") == true);
+    }
+
+    /// <summary>Na górze „domyślny” i ulubione; dalej modele lokalne alfabetycznie, potem chmura: Anthropic, OpenAI, Google.</summary>
     private static IEnumerable<ModelItem> SortModels(IEnumerable<ModelItem> items)
         => items
-            .OrderBy(m => m.IsFavorite ? 0 : 1)
+            .OrderBy(m => m.IsDefault ? 0 : 1)
+            .ThenBy(m => m.IsFavorite ? 0 : 1)
             .ThenBy(m => m.Cloud is null ? -1 : CloudProvider.All.ToList().IndexOf(m.Cloud))
             .ThenBy(m => m.IsCloud ? "" : m.Name, StringComparer.OrdinalIgnoreCase);
 
@@ -1546,7 +1769,8 @@ public sealed class MainViewModel : ObservableObject
     {
         try
         {
-            return (await _client.ListRunningAsync()).FirstOrDefault(m => SameModel(m.Name, model));
+            var running = await _client.ListRunningAsync();
+            return model == AppSettings.DefaultModelAlias ? running.FirstOrDefault() : running.FirstOrDefault(m => SameModel(m.Name, model));
         }
         catch (OllamaException)
         {
@@ -1683,7 +1907,7 @@ public sealed class MainViewModel : ObservableObject
                 _client.Dispose();
             }
 
-            _client = new OllamaClient(url) { ClientName = "Czat" };
+            _client = new OllamaClient(url) { ClientName = "Czat", PreferredModels = AppSettings.FallbackModels };
         }
 
         OnPropertyChanged(nameof(GatewayHint));

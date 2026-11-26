@@ -13,7 +13,19 @@ Hasła baz, FTP i SMB: Menedżer poświadczeń Windows (wpisy `Amadeusz:…`).
 
 # ustawienia.json: pola (ollamaUrl, model, contextLength, computeOn, shareOnLan…)
 
-Nazwy pól camelCase. Najczęściej potrzebne: `ollamaUrl` (adres Ollamy, domyślnie http://127.0.0.1:11434); `model`, `modelProvider` (pusty = Ollama, albo anthropic/openai/google); `contextLength` (kontekst Czatu); `codeContextLength` (kontekst zakładki Code, 0 = jak w Czacie, ale co najmniej 16384); `codeSkillSearch` (szukanie brakujących umiejętności, domyślnie false); `computeOn`, `computeOnName` (Gdzie liczyć; null = ten komputer); `shareOnLan`, `gatewayPort`, `maxContextForOthers` (udostępnianie); `agentMachines`, `agentsUseThisComputer` (podagenci); `favoriteModels`, `cloudModels`; `harnessProfiles` (zaznaczone umiejętności), `workProfiles` (profile); `showTokens`, `showSteps`, `internetAccess`.
+Nazwy pól camelCase. Najczęściej potrzebne: `ollamaUrl` (adres Ollamy, domyślnie http://127.0.0.1:11434); `model` (`domyslny` = model „domyślny”), `modelProvider` (pusty = Ollama, albo anthropic/openai/google); `contextLength` (kontekst Czatu); `codeContextLength` (kontekst zakładki Code, 0 = jak w Czacie, ale co najmniej 16384); `codeSkillSearch` (szukanie brakujących umiejętności, domyślnie false); `favoriteModels`, `cloudModels`; `harnessProfiles` (zaznaczone umiejętności), `workProfiles` (profile); `showTokens`, `showSteps`, `internetAccess`; `computeOn` (komputer główny Gdzie liczyć), `shareOnLan` (udostępnianie).
+
+# ustawienia.json: pola Gdzie liczyć i Udostępniania (computeOn, agentMachines, preferredModel)
+
+- `computeOn`, `computeOnName` — komputer główny z listy Gdzie liczyć (adres bramy, nazwa); null = ten komputer;
+- `agentMachines` — inne komputery z listy: `address`, `name`, `enabled` (pole „licz”: zapasowy i dla podagentów);
+- `agentsUseThisComputer` — „Ten komputer” zaznaczony na liście;
+- `shareOnLan`, `gatewayPort` — udostępnianie i port bramy;
+- `maxContextForOthers` — „Kontekst tego komputera” (limit dla innych, kontekst modelu „domyślny”);
+- `gatewaySlots` — „Gniazda”: 0 = auto, 1–4;
+- `preferredModel` — „Model domyślny” (null = z listy umiejętności pytającego);
+- `allowedModels` — modele, które wolno liczyć innym komputerom (pusta = wszystkie);
+- `defaultModelMigrated` — jednorazowe przełączenie na „domyślny” (2026-11-26) już zrobione.
 
 # Zmiana ustawienia.json ręcznie lub skryptem — tylko przy wyłączonym programie
 

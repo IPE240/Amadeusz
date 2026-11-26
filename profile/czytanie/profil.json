@@ -1,0 +1,11 @@
+{
+  "nazwa": "czytanie",
+  "opis": "Czytanie plików bez AI: Word (.docx), PDF (z warstwą tekstową i skany) oraz obrazy PNG, JPG, TIFF, BMP (OCR) zamieniane programem na Markdown — czytelny dla modelu. Model czyta dokument częściami albo zapisuje go obok jako plik .md. Domyślnie w każdym profilu.",
+  "chmura": ["anthropic", "openai", "google"],
+  "modele": ["qwen3.5:9b"],
+  "internet": true,
+  "zakonczenie": "mieszane",
+  "narzedzia_wbudowane": [],
+  "max_krokow": 8,
+  "max_wywolan_w_kroku": 3
+}

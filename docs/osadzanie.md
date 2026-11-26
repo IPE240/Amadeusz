@@ -186,7 +186,7 @@ var text = executor.Engine.RecognizeFile(@"C:\ODS\Projekty\1095_WSP\skany\pismo.
   `pdf_polacz`, `pdf_wytnij`, `pdf_obroc` zawsze zapisują nowy plik (istniejących nie nadpisują) i pytają o zgodę.
 - Natywne biblioteki: `x64\tesseract50.dll`, `leptonica-1.82.0.dll`, `runtimes\win-x64\native\pdfium.dll` — paczki kopiują je
   obok programu gospodarza (x64). PDFium nie jest wielowątkowy, `PdfTools` ma własną blokadę.
-- W oknie: Ustawienia → OCR (`OcrViewModel.ToOptions`), obrazek wklejony do pola rozmowy (`HarnessPanel.ImagePasted`) jest
+- W oknie: Ustawienia → OCR i czytanie plików (`OcrViewModel.ToOptions`), obrazek wklejony do pola rozmowy (`HarnessPanel.ImagePasted`) jest
   zapisywany w folderze rozmowy i rozpoznawany od razu — tekst z nagłówkiem trafia do pola.
 
 ## Modele RFEM 5 bez Dlubala (umiejętność `rfem`)

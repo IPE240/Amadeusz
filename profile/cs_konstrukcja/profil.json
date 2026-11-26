@@ -1,6 +1,7 @@
 {
   "nazwa": "cs_konstrukcja",
   "opis": "Rozumienie konstrukcji w CS-check: klasyfikacja elementów (klasa_p1..p4, rola pręta w zespole, typ zespołu: słup, belka, rygiel, kratownica, stężenia, balustrada, drabina, krata), podobieństwo i wzorce, zespoły montażowe i element wiodący, osie i poziomy konstrukcyjne, płaszczyzny i połacie, obiekty i segmenty dylatacyjne, interpretacja wyników. Model szuka w dokumentacji z repozytorium CS i odpowiada; nie wykonuje poleceń.",
+  "modele": ["qwen3.5:9b"],
   "internet": false,
   "zakonczenie": "model",
   "narzedzia_wbudowane": ["szukaj_wiedzy", "kalkulator"],

@@ -12,4 +12,4 @@ Model musi zmieścić się w pamięci karty razem z kontekstem, inaczej część
 
 # Pobrać nowy model (ollama pull) i model domyślny
 
-Model pobiera się w Ollamie na komputerze, który liczy: `ollama pull qwen3.5:9b-q4_K_M` w PowerShellu, albo `instaluj.bat` jeszcze raz. Brama Amadeusza pobierania nie przepuszcza (404). Po pobraniu: przycisk **Odśwież** obok listy modeli. Model domyślny: wybór z listy u góry okna (zapamiętany); gwiazdka dodaje do ulubionych na górze listy.
+Model pobiera się w Ollamie na komputerze, który liczy: `ollama pull qwen3.5:9b-q4_K_M` w PowerShellu, albo `instaluj.bat` jeszcze raz. Brama Amadeusza pobierania nie przepuszcza (404). Po pobraniu: przycisk **Odśwież** obok listy modeli. Wybór z listy u góry okna jest zapamiętany; gwiazdka dodaje do ulubionych na górze listy. Pozycja **domyślny** na samej górze listy = model domyślny komputera, który liczy — ustawia się go w Ustawieniach → Udostępnianie → „Model domyślny” (bez niego pierwszy z modeli umiejętności, np. qwen3.5:9b).

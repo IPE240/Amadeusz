@@ -5,9 +5,10 @@ using LokalneAI.Core.Ollama;
 namespace LokalneAI.Core;
 
 /// <summary>
-/// Komputer dla podagentów (Ustawienia → Gdzie liczyć → Komputery dla podagentów): adres bramy innego komputera
-/// (nazwa albo IP, port tylko gdy inny niż 11435). „Ten komputer” nie jest wpisem — to osobny przełącznik
-/// <see cref="Storage.AppSettings.AgentsUseThisComputer"/>.
+/// Inny komputer z listy Ustawienia → Gdzie liczyć: adres jego bramy (nazwa albo IP, port tylko gdy inny niż 11435).
+/// Zaznaczone (<see cref="Enabled"/>) liczą zapytania zamiast zajętego komputera głównego i dla podagentów zakładki Code.
+/// „Ten komputer” nie jest wpisem — to przełącznik <see cref="Storage.AppSettings.AgentsUseThisComputer"/>; komputer główny
+/// wskazuje <see cref="Storage.AppSettings.ComputeOn"/>.
 /// </summary>
 public sealed class AgentMachineSetting
 {
@@ -16,6 +17,9 @@ public sealed class AgentMachineSetting
 
     /// <summary>Nazwa komputera z jego odpowiedzi (<c>/lokalneai/info</c>); null, dopóki nie sprawdzono.</summary>
     public string? Name { get; set; }
+
+    /// <summary>Pole wyboru w wierszu: wolno na nim liczyć. Odznaczony zostaje na liście, ale nic do niego nie idzie.</summary>
+    public bool Enabled { get; set; } = true;
 }
 
 /// <summary>
@@ -103,7 +107,10 @@ public static class ModelChooser
             ?? candidates.OrderBy(c => c.Size).First();
     }
 
-    /// <summary>Czy nazwa modelu z Ollamy odpowiada kluczowi: równa, albo klucz bez tagu równy nazwie bez tagu (<c>gemma4:12b</c> = <c>gemma4:12b</c>, <c>bielik</c> = <c>bielik:latest</c>).</summary>
+    /// <summary>
+    /// Czy nazwa modelu z Ollamy odpowiada kluczowi: równa, klucz bez tagu równy nazwie bez tagu (<c>bielik</c> = <c>bielik:latest</c>)
+    /// albo tag nazwy zaczyna się od tagu klucza i myślnika (<c>qwen3.5:9b</c> = <c>qwen3.5:9b-q4_K_M</c>).
+    /// </summary>
     public static bool SameModel(string? name, string? key)
     {
         if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(key))
@@ -123,6 +130,12 @@ public static class ModelChooser
             return true;
         }
 
-        return !key.Contains(':') && string.Equals(name.Split(':')[0], key, StringComparison.OrdinalIgnoreCase);
+        if (!key.Contains(':'))
+        {
+            return string.Equals(name.Split(':')[0], key, StringComparison.OrdinalIgnoreCase);
+        }
+
+        // Klucz bez kwantyzacji: „qwen3.5:9b” odpowiada „qwen3.5:9b-q4_K_M” (na komputerach biura ten sam model bywa pod oboma tagami).
+        return name.StartsWith(key + "-", StringComparison.OrdinalIgnoreCase);
     }
 }

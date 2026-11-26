@@ -6,6 +6,7 @@ namespace LokalneAI.Core.Tests;
 /// Menedżer poświadczeń Windows przez <see cref="CredentialVault"/>. Testy piszą do prawdziwego Menedżera, ale pod własnym
 /// przedrostkiem (AmadeuszTest-…) i sprzątają po sobie — prawdziwych wpisów Amadeusza nie dotykają.
 /// </summary>
+[System.Runtime.Versioning.SupportedOSPlatform("windows")]
 public sealed class CredentialVaultTests : IDisposable
 {
     private readonly CredentialVault _vault = new("AmadeuszTest-" + Guid.NewGuid().ToString("N")[..8]);

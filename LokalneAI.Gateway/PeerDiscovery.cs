@@ -48,7 +48,7 @@ public sealed class PeerDiscovery : IDisposable
     }
 
     /// <summary>
-    /// Rozsyła pytanie do wszystkich podsieci tego PC (i do tego PC) i zbiera odpowiedzi przez <paramref name="wait"/>.
+    /// Rozsyła pytanie do podsieci sieci lokalnej tego PC (bez VPN, <see cref="LanAccess.SharingNetworks"/>) i do tego PC i zbiera odpowiedzi przez <paramref name="wait"/>.
     /// Zwraca bramy posortowane po nazwie, bez powtórzeń.
     /// </summary>
     public static async Task<IReadOnlyList<PeerInfo>> FindAsync(TimeSpan wait, int port = GatewayOptions.DefaultDiscoveryPort, CancellationToken cancellationToken = default)
@@ -58,7 +58,7 @@ public sealed class PeerDiscovery : IDisposable
         IgnoreConnectionReset(udp);
         udp.Client.Bind(new IPEndPoint(IPAddress.Any, 0));
         var question = Encoding.ASCII.GetBytes(Question);
-        var targets = LanAccess.BroadcastAddresses(LanAccess.LocalNetworks())
+        var targets = LanAccess.BroadcastAddresses(LanAccess.SharingNetworks())
             .Append(IPAddress.Broadcast)
             .Append(IPAddress.Loopback)
             .Distinct()

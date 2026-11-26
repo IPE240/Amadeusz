@@ -36,10 +36,17 @@ Są dwie części:
      qwen3.5:9b ([profile/tlumaczenie/README.md](profile/tlumaczenie/README.md)).
    - **ocr**: „zrób OCR pliku skan.jpg”, „przeczytaj protokol.pdf (skan)”, „zrób OCR wszystkich skanów w folderze skany”, „czy raport.pdf
      to skan czy dokument?”. Tekst ze skanów, zdjęć i PDF-ów bez warstwy tekstowej rozpoznaje Tesseract 5 skryptem (bez modelu),
-     z ustawieniami z Ustawienia → OCR (języki, obrót, układ tabel, próg pewności, reguły ignorowania, dpi). Obrazek wklejony do pola
+     z ustawieniami z Ustawienia → OCR i czytanie plików (języki, obrót, układ tabel, próg pewności, reguły ignorowania, dpi). Obrazek wklejony do pola
      rozmowy (Ctrl+V w Code albo w Czacie) jest rozpoznawany od razu, a tekst trafia do pola; model, który widzi obrazy, dostaje
      też sam obraz (niżej: „Wklejony obrazek”). Umiejętność `office` ma też polecenia PDF:
      `pdf_czytaj`, `pdf_info`, `pdf_polacz`, `pdf_wytnij`, `pdf_obroc` ([profile/ocr/README.md](profile/ocr/README.md)).
+   - **czytanie**: „przeczytaj opis.docx”, „zamień raport.pdf na Markdown”, „zapisz jako .md wszystkie PDF-y w folderze umowy”,
+     „co jest w skan.png?”. Word `.docx`, PDF (warstwa tekstowa, a strony bez tekstu przez OCR) i obrazy (OCR) zamienia na
+     Markdown sam program, bez AI; model dostaje gotowy tekst (`czytaj_dokument`, `pdf_info`) albo zapisuje `<nazwa>.<rozszerzenie>.md`
+     obok pliku (`dokument_do_md`, za zgodą). Domyślnie włączona w każdym profilu, razem z `formatowanie`; sama `tekla` ma
+     zakończenie „auto”, a z `czytanie` tura staje się „mieszana”, więc dla najszybszych poleceń Tekli można ją odznaczyć.
+     Bez modelu: Ustawienia → OCR i czytanie plików → „Zamień pliki na Markdown…” ([profile/czytanie/README.md](profile/czytanie/README.md)).
+     Starego `.doc` nie czyta: zapisz jako `.docx`.
    - **rfem**: „co jest w modelu hala.rf5?”, „jaki przekrój i długość ma pręt 28?”, „jaka jest siła w pręcie 28?”, „siły w pręcie 29 od KO5”,
      „które pręty mają HEA 160?”, „jakie są kombinacje?”. Plik RFEM 5 (.rf5) jest czytany z dysku bez programu Dlubal
      (`LokalneAI.Harness.Rfem`): węzły, pręty z długością i przekrojem, materiały, przypadki (PO) i kombinacje (KO), a w pliku
@@ -64,7 +71,8 @@ Są dwie części:
      ([profile/amadeusz/README.md](profile/amadeusz/README.md)).
 
    Dokumentację dla modelu wkleja się do `profile\<nazwa>\wiedza\`. Repozytoria z dokumentacją dodaje się przyciskiem
-   **Źródła wiedzy…** w oknie asystenta; pliki aktualizują się same ([docs/profile.md](docs/profile.md)).
+   **Źródła wiedzy…** w oknie asystenta; pliki aktualizują się same ([docs/profile.md](docs/profile.md)). Instrukcję krok po
+   kroku dla użytkowników otwiera w przeglądarce przycisk **Jak dodać nowe umiejętności** (Ustawienia → Umiejętności).
 
    Jak osadzić: [docs/osadzanie.md](docs/osadzanie.md). Serwer modelu w biurze: [docs/serwer-modelu.md](docs/serwer-modelu.md).
    Kolejka i liczenie na innym komputerze: [docs/siec.md](docs/siec.md). **Sterowanie Amadeuszem i podpinanie innych
@@ -83,14 +91,16 @@ Są dwie części:
 2. **Okno** (`LokalneAI.App`) wygląda jak TransmittalMaster (kolory i style w `LokalneAI.App\Theme.xaml`).
    Karty są w granatowym pasku tytułu:
    - **Czat**: rozmowa z modelem i statystyki „gdzie liczył”.
-   - **Code**: asystent wykonujący polecenia (umiejętności `tekla`, `cde`, `pliki`, `komputer`, `office`, `ocr`, `rfem`)
+   - **Code**: asystent wykonujący polecenia (umiejętności `tekla`, `cde`, `pliki`, `komputer`, `office`, `ocr`, `czytanie`, `rfem`)
      albo odpowiadający z dokumentacji (`mkk`, `tlumaczenie`, `tablice`, `cs_*`, `amadeusz`). Umiejętności zaznacza się
      jak listę wyboru — kilka naraz (niżej). Ma trzy poziomy uprawnień:
      *Tylko czyta*, *Pyta o każdą zmianę* i *Bez pytania (poza kasowaniem)*. Z lewej **panel rozmów** (niżej).
-   - **Ustawienia**: gdzie liczyć (ten komputer albo mocniejszy komputer w biurze), modele w chmurze (test),
-     udostępnianie tego komputera innym z tej samej podsieci, podgląd kolejki i parametry czatu.
+   - **Ustawienia**: gdzie liczyć (lista komputerów: ten i mocniejsze w biurze, jeden główny, reszta zapasowa),
+     modele w chmurze (test), udostępnianie tego komputera innym z tej samej podsieci (szyfrowane, z hasłem gościa),
+     podgląd kolejki i parametry czatu.
 
-   Lista modeli na górze okna zawiera modele komputera, który liczy, i dodane w Ustawieniach **modele w chmurze**:
+   Lista modeli na górze okna zaczyna się od pozycji **domyślny** (każdy komputer liczy wtedy swoim modelem domyślnym, zwykle
+   już wczytanym do karty), dalej modele komputera głównego i dodane w Ustawieniach **modele w chmurze**:
    Claude (pomarańczowy), GPT (turkusowy), Gemini (niebieski). Gwiazdka dodaje model do ulubionych, a ulubione są
    na górze listy. Zasady: [docs/plan-modele-w-chmurze.md](docs/plan-modele-w-chmurze.md); w profilu `cde` wolno
    tylko modele lokalne i Claude.
@@ -148,8 +158,11 @@ a z przełącznikiem `-Skrot` tworzy też skrót na pulpicie. Gdy okno jest otwa
   (nie w `cde`). Adresy w sieci biura są dla modelu zablokowane.
 - **Ustawienia** mają sekcje, które zwija się i rozwija kliknięciem w nagłówek; okno pamięta, które były rozwinięte,
   a zwinięta sekcja pokazuje po prawej krótki stan (np. „Claude: 2 na liście”). Sekcje:
-  - gdzie liczyć: ten komputer albo inny, z przyciskiem „Szukaj w sieci”; niżej **komputery dla podagentów** (zakładka Code):
-    przełącznik „Ten komputer” i lista innych komputerów („+”, „Sprawdź”, ×) — [docs/siec.md](docs/siec.md);
+  - gdzie liczyć: jedna lista komputerów — pierwszy wiersz „Ten komputer”, niżej inne (pole adresu, „Sprawdź”, ×), „+”
+    pod listą, „Szukaj w sieci” → „Dodaj”. Pole „licz” = na tym komputerze wolno liczyć, kółko „główny” = tu zapytania idą
+    najpierw (wybór innego komputera go sprawdza i pyta o hasło gościa; głównego nie da się odznaczyć). Zapytania, które się
+    liczy, nic nie przerywa: gdy główny jest zajęty długim zadaniem, liczy wolny zaznaczony komputer, który ma model, mieści
+    go w karcie i przyjmuje taki kontekst. Z zaznaczonych korzystają też podagenci zakładki Code — [docs/siec.md](docs/siec.md);
   - modele w chmurze (test): klucz API każdego dostawcy (zaszyfrowany kontem Windows, „Załóż klucz…” otwiera
     konsolę dostawcy), lista jego modeli z polami „na liście” i dodawanie modelu po id. Konto claude.ai, ChatGPT
     albo Gemini nie wystarczy — programy łączą się kluczem API rozliczanym za zużycie;
@@ -160,10 +173,17 @@ a z przełącznikiem `-Skrot` tworzy też skrót na pulpicie. Gdy okno jest otwa
     PostgreSQL program od razu sprawdza (tylko odczyt). Profil z polem `poswiadczenie` (np. `cde`) widać w zakładce
     Code dopiero, gdy jest jego wpis — kto nie ma bazy, nie widzi profilu. Dane z wersji do 0.4 (ustawienia i
     `klucze.json`) program przenosi tu sam przy pierwszym uruchomieniu;
-  - udostępnianie: przełącznik, port, limit kontekstu dla innych, otwarcie portu w zaporze;
+  - udostępnianie: hasło dla gości (Menedżer poświadczeń Windows), przełącznik, port, „Kontekst tego komputera” (limit
+    dla innych i stały kontekst modelu „domyślny”), „Gniazda” (`auto` albo 1–4 zapytania naraz; program zapisuje
+    `OLLAMA_NUM_PARALLEL`, po zmianie trzeba uruchomić Ollamę ponownie), „Model domyślny”, „Modele, które wolno liczyć innym
+    komputerom”, otwarcie portu w zaporze, odcisk certyfikatu. Inne komputery łączą się tylko przez HTTPS z hasłem gościa, tylko z sieci
+    lokalnej (nie przez VPN); zmiana adresu sieciowego sama wyłącza udostępnianie. Hasła gościa innych komputerów są
+    w Menedżerze poświadczeń jako typ „Amadeusz” ([docs/siec.md](docs/siec.md));
   - kolejkę z przyciskiem „Odrzuć” dla zapytań innych komputerów i liczniki tokenów: ile model tego PC przeczytał
     i napisał dla każdego komputera (dokładnie, z Ollamy), z przyciskiem „Resetuj”;
-  - polecenie systemowe czatu, temperaturę (Bielik: 0,1), długość kontekstu, zapis historii i adres Ollamy.
+  - polecenie systemowe czatu, temperaturę (Bielik: 0,1), długość kontekstu, zapis historii i adres Ollamy;
+  - sprawdzanie nowych wersji Ollamy (raz dziennie, GitHub): okienko „zaktualizuj Ollamę i sprawdź Amadeusza”, także
+    gdy Ollama zaktualizowała się sama i jest inna niż wersja, z którą Amadeusz był sprawdzany (`OllamaReleases.TestedVersion`).
 - **Rozmowy w zakładce Code** (panel z lewej, jak w Claude czy ChatGPT): każde polecenie zapisuje rozmowę, a kliknięcie
   w panelu ją wznawia — z wpisami w oknie, zaznaczonymi profilami i historią dla modelu. Model, profile i ustawienia
   można zmienić w trakcie: następne polecenie idzie z nowymi, a rozmowa trwa dalej.
@@ -200,7 +220,7 @@ a z przełącznikiem `-Skrot` tworzy też skrót na pulpicie. Gdy okno jest otwa
   przycisk zgody na najlepiej pasującą.
 - **Podagenci** (Code): model może zlecić części pracy osobnym asystentom (`zlec_podagentowi`): każdy ma własną sesję
   i model, nie widzi rozmowy (dostaje tylko zadanie i dane), a kilka zleceń z jednego kroku liczy się równolegle na
-  komputerach z Ustawień → Gdzie liczyć → Komputery dla podagentów (także „Ten komputer”). Program sam dobiera model do
+  komputerach zaznaczonych w Ustawieniach → Gdzie liczyć (także „Ten komputer”). Program sam dobiera model do
   karty każdego komputera. W trakcie każdy podagent to kafelek nad polem polecenia (komputer, model, krok, sekundy,
   przycisk **Przerwij**); po skończeniu — rozwijany wpis w rozmowie z całym przebiegiem (drzewo: polecenie, kroki,
   wywołania, odpowiedź), zapisywany z rozmową. Stop przerywa wszystkich. Szczegóły: [docs/siec.md](docs/siec.md).
@@ -237,8 +257,8 @@ a z przełącznikiem `-Skrot` tworzy też skrót na pulpicie. Gdy okno jest otwa
   własne kolory i zakres osi, wartości po najechaniu myszą (pola: [profile/formatowanie/README.md](profile/formatowanie/README.md));
   prawy przycisk → „Kopiuj tabele i dane wykresów do Excela”. Pytania o zgodę („Utworzyć folder?”) są w rozmowie
   z przyciskami Tak/Nie, bez wyskakującego okna. Źródła wiedzy, folder umiejętności i aktualizacja dokumentacji:
-  **Ustawienia → Umiejętności**. Umiejętność `formatowanie` (same zasady, bez narzędzi; domyślnie
-  w każdym profilu) uczy model, kiedy dać tabelę — przy łączeniu nie jest „rolą” i nie zmienia zasad innych umiejętności.
+  **Ustawienia → Umiejętności**. Umiejętności `formatowanie` (same zasady, bez narzędzi) i `czytanie`
+  są domyślnie włączone w każdym profilu; `formatowanie` uczy model, kiedy dać tabelę — przy łączeniu nie jest „rolą” i nie zmienia zasad innych umiejętności.
 - **Glosariusz**: plik z parami terminów w wierszach (`expansion joint – kompensator`) w `wiedza\` umiejętności albo
   wspólny dla biura na dysku (Źródła wiedzy… → Pliki i foldery na dysku). Program sam znajduje w tekście terminy
   z glosariusza (także odmienione) i podaje modelowi ich odpowiedniki.
@@ -259,9 +279,11 @@ a z przełącznikiem `-Skrot` tworzy też skrót na pulpicie. Gdy okno jest otwa
   ich polecenia). Polecenie systemowe to suma profili (np. `tekla` ~8 tys. tokenów, `cde` ~4 tys.). Kontekst zakładki Code
   ustawia lista **„Kontekst”** nad rozmową (obok „Uprawnień”): „jak w Czacie” (kontekst z Ustawienia → Czat, ale co najmniej
   16384), 8192, 16384 albo 32768 — zapisuje się w `codeContextLength`; nagłówek pokazuje, z jakim kontekstem naprawdę liczy.
-  Gdy liczy inny komputer — najwyżej tyle, ile on przyjmuje (jego Ustawienia → Udostępnianie). Przy trzech i więcej profilach
+  Gdy liczy inny komputer — najwyżej tyle, ile on przyjmuje (jego Ustawienia → Udostępnianie); z modelem „domyślny” —
+  dokładnie „Kontekst tego komputera” komputera głównego. Przy trzech i więcej profilach
   ustaw 32768, a mały model gorzej wybiera narzędzie spośród wielu.
-- Pasek na dole pokazuje, który komputer liczy (albo chmurę dostawcy, w jego kolorze), i stan kolejki.
+- Pasek na dole pokazuje komputer główny (albo chmurę dostawcy, w jego kolorze) i stan kolejki. Który komputer naprawdę
+  policzył zapytanie, widać w kolejce („na <komputer>”) i w nagłówku odpowiedzi bramy `X-LokalneAI-Liczyl`.
 - Model w chmurze w czacie odpowiada od razu całym tekstem (bez pisania na bieżąco). W zakładce Code pasek pod
   nagłówkiem mówi, dokąd idą dane, a gdy profil nie pozwala na wybrany model — ostrzega na czerwono.
 - Gdy Ollama nie działa albo brakuje modelu, baner nad rozmową podpowiada, co zrobić
@@ -308,7 +330,8 @@ Nie zmienia przy tym ustawień ani historii. Dodatkowe przełączniki:
 - `--harness <umiejętność>[+<umiejętność>…]`: kontrola zakładki Code, polecenia w `--autotest` rozdziela `||`; zapisuje
   `harness.png` i `harness.json`. Zwykłe zmiany zatwierdza sama („zawsze pytaj” strażnika odrzuca), dlatego profile `pliki` i `komputer` pracują w folderze z `--foldery`
   albo, bez niego, w pustym folderze tymczasowym (`%TEMP%\LokalneAI_kontrola`);
-- `--cel <komputer>`: licz na innym komputerze (tylko w tym uruchomieniu);
+- `--cel <komputer>[,<komputer>…]`: licz na innym komputerze (tylko w tym uruchomieniu); pierwszy to komputer główny,
+  dalsze — zapasowe; brama kontroli nie bierze komputerów z ustawień użytkownika;
 - `--udostepnij`: brama przyjmuje zapytania „innych komputerów” tylko z 127.0.0.1 (próba bez otwierania portu w sieci);
 - `--port <n>`: port bramy w kontroli (domyślnie dowolny wolny, żeby nie zająć portu otwartego okna);
 - `--ustawienia <plik>`, `--klucze <plik>`: ustawienia i klucze API z innych plików (np. próba listy z modelami
@@ -324,7 +347,7 @@ Kod wyjścia: 0 to odpowiedź, 1 to błąd w odpowiedzi, 2 i 3 to wyjątek. Peł
 | `LokalneAI.Harness` | rdzeń pół-harnessu: sesja, schemat kroku, strażnicy, narzędzia wbudowane, klienci Ollamy i serwerów zgodnych z OpenAI, wykonawcy (symulator, TeklaBridge) | .NET Standard 2.0 |
 | `LokalneAI.Harness.Postgres` | wykonawca SQL tylko do odczytu (profil `cde`) | .NET Standard 2.0, Npgsql 8 |
 | `LokalneAI.Harness.Office` | wykonawca dokumentów Word, Excel, Outlook i PowerPoint przez COM zainstalowanego Microsoft 365 (profil `office`) | .NET Standard 2.0, bez paczek |
-| `LokalneAI.Harness.Ocr` | OCR skryptem (Tesseract 5) i PDF (PDFium, PDFsharp 6.1) dla umiejętności `ocr` i poleceń PDF w `office` | .NET Standard 2.0, natywne dll x64 |
+| `LokalneAI.Harness.Ocr` | OCR skryptem (Tesseract 5) i PDF (PDFium, PDFsharp 6.1) dla umiejętności `ocr`, `czytanie` (`DocumentConverter`) i poleceń PDF w `office` | .NET Standard 2.0, natywne dll x64 |
 | `LokalneAI.Harness.Rfem` | czytnik modeli RFEM 5 (.rf5) bez programu Dlubal dla umiejętności `rfem`: model, siatka, siły w prętach; otwarty RFEM 5 przez RF-COM (interfejsy vtable wygenerowane z biblioteki typów) | .NET Standard 2.0, bez paczek |
 | `LokalneAI.Harness.Wpf` | panel rozmowy z licznikiem kontekstu do osadzenia | .NET Framework 4.8 i .NET 10 |
 | `LokalneAI.Harness.Tests` | testy xUnit, uruchamiane na .NET 10 i .NET Framework 4.8 | |
@@ -332,7 +355,7 @@ Kod wyjścia: 0 to odpowiedź, 1 to błąd w odpowiedzi, 2 i 3 to wyjątek. Peł
 | `LokalneAI.Przyklad.WinForms` | najprostsze osadzenie w WinForms (.NET Framework 4.8) | |
 | `LokalneAI.Gateway` | brama: kolejka, liczenie na innym komputerze, udostępnianie w podsieci | .NET 10, ASP.NET Core (Kestrel) |
 | `LokalneAI.Core`, `LokalneAI.App`, `LokalneAI.Core.Tests` | okno, jego klient Ollamy i testy (także bramy) | .NET 10 |
-| `profile\tekla`, `cde`, `pliki`, `komputer`, `mkk`, `office`, `tlumaczenie`, `ocr`, `rfem`, `tablice`, `cs_program`, `cs_ifc`, `cs_konstrukcja`, `cs_polaczenia`, `cs_statyka`, `cs_rysunki`, `cs_robot`, `amadeusz`, `formatowanie` | wiedza, polecenia, przykłady i testy profili | |
+| `profile\tekla`, `cde`, `pliki`, `komputer`, `mkk`, `office`, `tlumaczenie`, `ocr`, `czytanie`, `rfem`, `tablice`, `cs_program`, `cs_ifc`, `cs_konstrukcja`, `cs_polaczenia`, `cs_statyka`, `cs_rysunki`, `cs_robot`, `amadeusz`, `formatowanie` | wiedza, polecenia, przykłady i testy profili | |
 | `szablony\` | szablon profilu i plików `AGENTS`, `CLAUDE`, `lokalne-ai\` dla repozytoriów programów | |
 | `narzedzia\sprawdz_przyklady` | kompiluje i uruchamia przykłady z `docs\biblioteki-dla-agentow.md` | .NET 10 i .NET Framework 4.8, C# 7.3 |
 | `docs\` | sterowanie i podpinanie, porty, osadzanie, opisy dla AI, wiedza dla modeli, serwer modelu, format profilu, wybór modelu, raporty z badań | |
@@ -353,6 +376,16 @@ programu i ustawień zostaje `LokalneAI`. Szczegóły w `instalator\CZYTAJ.txt`:
   według pamięci karty graficznej i pobiera wybrane (kilka naraz; pierwszy = model domyślny programu);
 - `instaluj.bat -SerwerModelu http://serwer-ai:11434`: model na serwerze w biurze;
 - `instaluj.bat -Model <tag>[,<tag>…]` albo `-BezPytan` (zalecany): bez pytania o modele.
+
+### Kopia działającej Ollamy (serwer biura)
+
+Instalator Ollamy jest za duży na repozytorium, więc kopia działającej wersji leży na serwerze biura. Skrypt
+`narzedzia\kopia_ollamy.ps1` co kilka wydań Ollamy prosi o jej podmianę: sprawdza zainstalowaną wersję, kopie w folderze
+na serwerze (tylko odczyt) i wydania na GitHubie; gdy kopii brakuje albo minęło `co_ile_wersji` wydań, pobiera instalator
+działającej wersji do `Pobrane\Ollama-kopia`, sprawdza SHA-256 z GitHubem, pisze `CZYTAJ.txt` i otwiera Eksploratora.
+Na serwer niczego nie kopiuje i niczego nie instaluje. Folder serwera jest w `narzedzia\kopia_ollamy.local.json`
+(poza gitem; wzór `kopia_ollamy.przyklad.json`). `-Sprawdz` tylko mówi, czy trzeba; `-Zarejestruj` dopisuje cotygodniowe
+przypomnienie do Harmonogramu zadań (tylko na Twoje polecenie).
 
 ## Porównanie modeli
 

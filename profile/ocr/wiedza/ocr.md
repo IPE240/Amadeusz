@@ -1,8 +1,8 @@
 # Jak działa OCR w Amadeuszu: Tesseract, języki, obrót, układ, pewność
 
-- Silnik: Tesseract 5 (skrypt, bez modelu językowego). Strony PDF renderuje PDFium w 300 dpi (Ustawienia → OCR → rozdzielczość).
+- Silnik: Tesseract 5 (skrypt, bez modelu językowego). Strony PDF renderuje PDFium w 300 dpi (Ustawienia → OCR i czytanie plików → rozdzielczość).
 - Języki: dane `pol`, `eng` i `osd` (orientacja) pobierają się do `%LOCALAPPDATA%\LokalneAI\tessdata` przy pierwszym użyciu
-  albo przyciskiem w Ustawieniach → OCR. Inne języki (deu, ces, ukr, fra…) też, kilka MB każdy.
+  albo przyciskiem w Ustawieniach → OCR i czytanie plików. Inne języki (deu, ces, ukr, fra…) też, kilka MB każdy.
 - Obrót: „automatyczny” wykrywa strony zeskanowane bokiem albo do góry nogami (potrzebny `osd`); przy bardzo małej ilości
   tekstu wykrycie się nie udaje i strona idzie bez obrotu. Można też ustawić stały obrót (90/180/270).
 - Układ: automatyczny (akapity, kolumny) albo „tabela” (odstępy między kolumnami zostają), „kolumna”, „luźny tekst”.
@@ -23,7 +23,7 @@
 
 # Obrazek wklejony do pola rozmowy (Ctrl+V): co się dzieje
 
-- Program zapisuje obraz jako PNG w folderze rozmowy (`.amadeusz\obrazy\`) i od razu robi OCR z ustawieniami z Ustawienia → OCR.
+- Program zapisuje obraz jako PNG w folderze rozmowy (`.amadeusz\obrazy\`) i od razu robi OCR z ustawieniami z Ustawienia → OCR i czytanie plików.
 - Rozpoznany tekst trafia do pola rozmowy z nagłówkiem `[obraz wklejony: nazwa.png — OCR 93%, 48 słów]`; użytkownik dopisuje
   polecenie i wysyła. Model dostaje tekst, nie obraz — nie trzeba wołać `ocr_obraz`.
 - W zakładce Czat działa tak samo: tekst OCR wkleja się do pytania.

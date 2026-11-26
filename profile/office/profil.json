@@ -1,6 +1,7 @@
 {
   "nazwa": "office",
   "opis": "Dokumenty Microsoft 365: Word (czytanie, dopisywanie, zamiana tekstu), Excel (czytanie zakresów, wpisywanie wartości i formuł), Outlook (szkic wiadomości, lista odebranych) i PowerPoint (czytanie, nowy slajd) — tylko w dozwolonych folderach. Zmiany zatwierdza użytkownik; szkic maila nigdy nie jest wysyłany.",
+  "modele": ["qwen3.5:9b"],
   "zakonczenie": "mieszane",
   "narzedzia_wbudowane": ["szukaj_wiedzy"],
   "max_krokow": 12,

@@ -1,6 +1,7 @@
 {
   "nazwa": "tablice",
   "opis": "Tablice do projektowania konstrukcji stalowych: charakterystyki przekrojów walcowanych i rur z Tablic Boguckiego i Żyburtowicza (IPE, HEA/HEB/HEM, I, C, UPE, L, T, rury), typowe połączenia doczołowe DSTV/DAST (IH: nośności momentów i sił, wymiary blach i śrub) oraz tablice SZS C5 do połączeń (śruby SBS/SHV, rozstawy, nośności śrub, spoiny). Model szuka w wiedzy (szukaj_wiedzy), liczy kalkulatorem i odpowiada; nie wykonuje poleceń.",
+  "modele": ["qwen3.5:9b"],
   "zakonczenie": "model",
   "narzedzia_wbudowane": ["szukaj_wiedzy", "kalkulator"],
   "max_krokow": 8,

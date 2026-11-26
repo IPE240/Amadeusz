@@ -1,6 +1,6 @@
 # Podpiąć inny program do Amadeusza: zasada (adres bramy zamiast Ollamy)
 
-Każdy program, który umie rozmawiać z Ollamą, działa z Amadeuszem: w polu „adres Ollamy” / „Ollama base URL” / „host” wpisz `http://127.0.0.1:11435` zamiast `http://127.0.0.1:11434`. Program, który umie API OpenAI: base URL `http://127.0.0.1:11435/v1`, klucz dowolny niepusty. Zyski: wspólna kolejka z czatem, liczenie tam, gdzie wybrano w „Gdzie liczyć”, liczniki tokenów w Ustawieniach → Kolejka. Warto dodać nagłówek `X-LokalneAI-Program` z nazwą programu — tak będzie widoczny w kolejce.
+Każdy program, który umie rozmawiać z Ollamą, działa z Amadeuszem: w polu „adres Ollamy” / „Ollama base URL” / „host” wpisz `http://127.0.0.1:11435` zamiast `http://127.0.0.1:11434`. Program, który umie API OpenAI: base URL `http://127.0.0.1:11435/v1`, klucz dowolny niepusty. Zyski: wspólna kolejka z czatem, liczenie tam, gdzie wybrano w „Gdzie liczyć”, liczniki tokenów w Ustawieniach → Kolejka. Warto dodać nagłówek `X-LokalneAI-Program` z nazwą programu — tak będzie widoczny w kolejce. Model: nazwa z `/api/tags` albo `domyslny` (model domyślny komputera, który liczy).
 
 # Open WebUI, Continue (VS Code), LangChain, ollama-python, n8n — ustawienia
 
@@ -33,4 +33,4 @@ Biblioteka działa na .NET Framework 4.8 i .NET 10. Pełny przepis z umiejętno�
 
 # Podpiąć program na innym komputerze w biurze (NAZWA-PC:11435)
 
-Adres: `http://NAZWA-PC:11435` (albo IP). Warunki: na tamtym PC działa Amadeusz z włączonym „Pozwalaj na przeliczanie zapytań z innych komputerów” (Ustawienia → Udostępnianie), otwartym portem w zaporze, i oba komputery są w tej samej podsieci (sieć prywatna). Lepiej jednak podpinać program do własnej bramy `127.0.0.1:11435` i w swoim oknie ustawić „Gdzie liczyć → Na innym komputerze” — wtedy zmiana komputera nie wymaga zmian w programie.
+Adres: `https://NAZWA-PC:11435` (albo IP) — tylko HTTPS z certyfikatem samopodpisanym i hasłem gościa tamtego PC (`X-LokalneAI-Haslo` albo klucz API = hasło). Warunki: na tamtym PC działa Amadeusz z hasłem dla gości i włączonym „Pozwalaj na przeliczanie zapytań z innych komputerów” (Ustawienia → Udostępnianie), otwartym portem w zaporze, i oba komputery są w tej samej podsieci (sieć prywatna). Lepiej jednak podpinać program do własnej bramy `127.0.0.1:11435` i w swoim oknie wybrać w „Gdzie liczyć” komputer główny — wtedy zmiana komputera nie wymaga zmian w programie, a zajętego głównego zastąpi wolny zaznaczony komputer.

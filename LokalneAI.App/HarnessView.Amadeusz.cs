@@ -78,8 +78,8 @@ public partial class HarnessView
         text.Append("Dozwolone foldery: ").Append(string.Join("; ", roots.Select(Environment.ExpandEnvironmentVariables)))
             .Append("; folder bieżący: ").Append(work ?? "—").AppendLine(".");
         var machines = (settings.AgentsUseThisComputer ? new[] { "ten komputer" } : Array.Empty<string>())
-            .Concat(settings.AgentMachines.Select(m => string.IsNullOrWhiteSpace(m.Name) ? m.Address : m.Name!)).ToList();
-        text.Append("Komputery dla podagentów: ").AppendLine(machines.Count == 0 ? "brak." : string.Join(", ", machines) + ".");
+            .Concat(settings.AgentMachines.Where(m => m.Enabled).Select(m => string.IsNullOrWhiteSpace(m.Name) ? m.Address : m.Name!)).ToList();
+        text.Append("Komputery zaznaczone w „Gdzie liczyć” (zapasowe dla głównego i dla podagentów): ").AppendLine(machines.Count == 0 ? "brak." : string.Join(", ", machines) + ".");
         if (!string.IsNullOrWhiteSpace(_context.LocalGpuText))
         {
             text.Append("Karta graficzna tego komputera: ").Append(_context.LocalGpuText).AppendLine(".");

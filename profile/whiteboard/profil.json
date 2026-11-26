@@ -6,5 +6,6 @@
   "max_krokow": 8,
   "max_wywolan_w_kroku": 2,
   "temperatura": 0.2,
-  "chmura": ["anthropic", "openai", "google"]
+  "chmura": ["anthropic", "openai", "google"],
+  "modele": ["qwen3.5:9b"]
 }

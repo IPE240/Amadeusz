@@ -5,11 +5,11 @@
 - Ollama (modele): `http://127.0.0.1:11434`, tylko ten komputer.
 - Brama Amadeusza: `http://127.0.0.1:11435` (TCP) — API Ollamy i OpenAI (`/v1`), kolejka, liczniki tokenów. Z udostępnianiem także z podsieci: `http://NAZWA-PC:11435`.
 - Wyszukiwanie komputerów: UDP 11436 („Szukaj w sieci”).
-- Opis bramy: `GET /lokalneai/info` (komputer, karta, liczy, czeka, maks_kontekst).
+- Opis bramy: `GET /lokalneai/info` (komputer, karta, gniazda, liczy, czeka, maks_kontekst; z hasłem gościa także model domyślny i wczytane modele).
 
 ## Najważniejsze miejsca w oknie
-- Ustawienia → Gdzie liczyć (ten komputer / inny komputer, komputery dla podagentów).
-- Ustawienia → Udostępnianie (przełącznik, port, limit kontekstu dla innych, „Otwórz port w zaporze…”).
+- Ustawienia → Gdzie liczyć (jedna lista komputerów: pole „licz”, kółko „główny”, „+”, „Szukaj w sieci”).
+- Ustawienia → Udostępnianie (przełącznik, hasło dla gości, port, kontekst tego komputera, gniazda, model domyślny, dozwolone modele, „Otwórz port w zaporze…”).
 - Ustawienia → Kolejka (kto liczy i czeka, „Odrzuć”, liczniki tokenów z „Resetuj”).
 - Ustawienia → Czat → Diagnostyka („Pokaż tokeny i czasy”, „Pokaż kroki modelu”).
 - Ustawienia → Umiejętności (folder, źródła wiedzy, „Aktualizuj wiedzę”), Ustawienia → Profile.

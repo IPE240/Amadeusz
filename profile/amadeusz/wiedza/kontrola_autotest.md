@@ -10,18 +10,24 @@ Get-Content C:\Temp\a\harness.json -Encoding UTF8
 ```
 `--harness tekla+pliki` zaznacza kilka umiejętności. Polecenia w `--autotest` po kolei (rozdziela `||`). Kontrola **sama zatwierdza zwykłe zmiany** („zawsze pytaj” strażnika — instalacje, rejestr, zamykanie programów — odrzuca), dlatego umiejętności plikowe (pliki, komputer, office, ocr, rfem) pracują w folderze z `--foldery "C:\a;C:\b"`, a bez niego w pustym `%TEMP%\LokalneAI_kontrola`. Wynik: `harness.png` i `harness.json` (profil, liczy, kontekst, rozmowa, wpisy z polami rodzaj, tekst, szczegoly, ok, metryki).
 
-# Przełączniki LokalneAI.exe: wynik, model, url, zakladka, cel, port, udostepnij
+# Przełączniki LokalneAI.exe: wynik, model, url, zakladka, ustawienia, klucze
 
 - `--wynik <folder>` — folder wyników (domyślnie `%TEMP%\LokalneAI-autotest`);
 - `--model <tag>`, `--url <adres Ollamy>`;
 - `--zakladka czat|code|whiteboard|ustawienia|kolejka` — zakładka na zrzucie (`whiteboard` — kontrola tablicy, niżej); `kolejka` = Ustawienia z rozwiniętą kolejką i licznikami tokenów; `--rozwin` = ustawienia;
-- `--cel <komputer>` — licz na innym komputerze (tylko to uruchomienie);
-- `--udostepnij` — brama przyjmuje „inne komputery” tylko z 127.0.0.1 (próba bez portu w sieci);
-- `--port <n>` — port bramy kontroli;
 - `--ustawienia <plik>`, `--klucze <plik>` — ustawienia i klucze API z innych plików;
 - `--rozmowy <folder>` — zapisuj rozmowy Code w `<folder>\.amadeusz\`;
 - `--polaczenie <plik.json>`, `--ja <person_id>` — baza dla umiejętności cde;
 - `--foldery`, `--harness` — wyżej.
+
+# Przełączniki sieci w kontroli: cel, port, udostepnij, haslo
+
+- `--cel <komputer>` — licz na innym komputerze (tylko to uruchomienie; HTTPS, odciski certyfikatów tylko w pamięci); `--cel a,b,c` — pierwszy główny, reszta zapasowe; brama kontroli nie bierze komputerów z ustawień użytkownika ani tego komputera jako zapasowego;
+- `--port <n>` — port bramy kontroli (bez niego dowolny wolny);
+- `--udostepnij` — brama przyjmuje „inne komputery” tylko na 127.0.0.1, HTTPS na `--port` + 1 (próba bez portu w sieci);
+- `--haslo <hasło>` — hasło gościa tylko w pamięci: na tej bramie (z `--udostepnij`) i do bram z `--cel`; bez niego `--udostepnij` losuje hasło.
+
+Przykład dwóch bram na jednym PC: `--autotest - --udostepnij --port 11445 --haslo proba-123`, a w drugiej kontroli `--cel 127.0.0.1:11446 --haslo proba-123`.
 
 # Polecenia #tokeny, #profil, #wznow, #zgoda, #lista, #zrodla, #ikona
 

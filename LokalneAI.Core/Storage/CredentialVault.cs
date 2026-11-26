@@ -17,6 +17,15 @@ public enum CredentialKind
 
     /// <summary>Udział sieciowy Windows (SMB): adres, użytkownik, hasło.</summary>
     Smb,
+
+    /// <summary>
+    /// Amadeusz na innym komputerze: adres (nazwa albo IP) i hasło gościa, na które tamten komputer wpuszcza ten
+    /// („Gdzie liczyć”, podagenci). Nazwa wpisu = adres bez portu.
+    /// </summary>
+    Gateway,
+
+    /// <summary>Hasło, na które TEN komputer wpuszcza gości (Ustawienia → Udostępnianie). Jeden wpis, nazwa = nazwa komputera.</summary>
+    GatewayGuest,
 }
 
 /// <summary>Jedno poświadczenie (wiersz w Ustawieniach → Poświadczenia).</summary>
@@ -44,13 +53,21 @@ public sealed class StoredCredential
     public string PersonId { get; set; } = "";
 
     /// <summary>Port do połączenia: wpisany albo domyślny dla rodzaju.</summary>
-    public int EffectivePort => Port ?? (Kind == CredentialKind.Ftp ? 21 : Kind == CredentialKind.Postgres ? 5432 : 445);
+    public int EffectivePort => Port ?? Kind switch
+    {
+        CredentialKind.Ftp => 21,
+        CredentialKind.Postgres => 5432,
+        CredentialKind.Gateway or CredentialKind.GatewayGuest => 11435,
+        _ => 445,
+    };
 
     /// <summary>Opis bez hasła, np. „jan@serwer:5432/projekty”.</summary>
     public string Describe() => Kind switch
     {
         CredentialKind.Postgres => $"{User}@{Host}:{EffectivePort}/{Database}",
         CredentialKind.Ftp => $"{User}@{Host}:{EffectivePort}",
+        CredentialKind.Gateway => $"Amadeusz na {Host}:{EffectivePort}",
+        CredentialKind.GatewayGuest => "hasło gości tego komputera",
         _ => $"{User} @ {Host}",
     };
 }

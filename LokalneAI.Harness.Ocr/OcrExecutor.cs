@@ -14,9 +14,10 @@ namespace LokalneAI.Harness.Ocr
     /// <summary>
     /// Polecenia umiejętności „ocr” (<c>ocr_obraz</c>, <c>ocr_pdf</c>, <c>ocr_folder</c>) i PDF dla umiejętności „office”
     /// (<c>pdf_czytaj</c>, <c>pdf_info</c>, <c>pdf_polacz</c>, <c>pdf_wytnij</c>, <c>pdf_obroc</c>) oraz <c>szukaj_plikow</c>
-    /// i <c>pokaz_zawartosc</c> jak w „komputer”. OCR robi Tesseract (skrypt, bez modelu); strony PDF renderuje PDFium;
-    /// scalanie i obracanie — PDFsharp. Ścieżki tylko w dozwolonych folderach; czytanie bez pytania, każdy nowy plik z pytaniem,
-    /// istniejących plików nie nadpisuje.
+    /// i <c>pokaz_zawartosc</c> jak w „komputer”, a także zamiana dokumentów na Markdown bez AI (<c>czytaj_dokument</c>,
+    /// <c>dokument_do_md</c> — <see cref="DocumentConverter"/>). OCR robi Tesseract (skrypt, bez modelu); strony PDF renderuje PDFium;
+    /// scalanie i obracanie — PDFsharp. Ścieżki tylko w dozwolonych folderach; czytanie bez pytania, każdy nowy plik z pytaniem;
+    /// istniejące pliki .ocr.txt i .md nadpisuje tylko po pytaniu z ostrzeżeniem, innych nie nadpisuje.
     /// </summary>
     public sealed class OcrExecutor : IToolExecutor, IConfirmingExecutor, IWorkingFolderProvider, IFolderAccess
     {
@@ -26,6 +27,12 @@ namespace LokalneAI.Harness.Ocr
         private readonly OcrOptions _options;
         private readonly OcrEngine _engine;
         private readonly FileSystemExecutor _files;
+        private readonly DocumentConverter _converter;
+        private readonly List<KeyValuePair<string, DocumentConversion>> _conversions = new List<KeyValuePair<string, DocumentConversion>>();
+        private int _conversionCount;
+
+        /// <summary>Ile ostatnich zamian na Markdown pamięta wykonawca (kolejne części <c>czytaj_dokument</c> bez ponownego OCR).</summary>
+        private const int CachedConversions = 4;
 
         /// <summary>Folder ścieżek względnych — dla strażnika bezpieczeństwa.</summary>
         public string WorkingFolderFor(ToolCall call) => _options.WorkingFolder;
@@ -41,6 +48,7 @@ namespace LokalneAI.Harness.Ocr
                 WorkingFolder = _options.WorkingFolder,
                 MaxOutputChars = _options.MaxOutputChars,
             });
+            _converter = new DocumentConverter(_options, _engine);
         }
 
         /// <summary>Silnik OCR z tymi samymi ustawieniami — np. dla obrazka wklejonego do pola rozmowy.</summary>
@@ -51,6 +59,15 @@ namespace LokalneAI.Harness.Ocr
 
         /// <summary>Nazwy poleceń OCR (umiejętność „ocr”).</summary>
         public static readonly IReadOnlyList<string> OcrTools = new[] { "ocr_obraz", "ocr_pdf", "ocr_folder" };
+
+        /// <summary>
+        /// Nazwy poleceń zamiany dokumentów (.docx, .pdf, obrazy) na Markdown bez AI: <c>czytaj_dokument</c> tylko czyta (po częściach),
+        /// <c>dokument_do_md</c> zapisuje pliki .md (z pytaniem).
+        /// </summary>
+        public static readonly IReadOnlyList<string> ReadTools = new[] { "czytaj_dokument", "dokument_do_md" };
+
+        /// <summary>Ile razy naprawdę zamieniono dokument (bez trafień w pamięć ostatnich zamian) — do testów.</summary>
+        internal int ConversionCount => Volatile.Read(ref _conversionCount);
 
         /// <inheritdoc/>
         public async Task<ToolResult> ExecuteAsync(ToolCall call, CancellationToken cancellationToken)
@@ -72,7 +89,8 @@ namespace LokalneAI.Harness.Ocr
                 return ToolResult.Error(e.Message);
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException || e is NotSupportedException
-                                      || e is InvalidOperationException || e is Tesseract.TesseractException || e is DllNotFoundException)
+                                      || e is InvalidOperationException || e is Tesseract.TesseractException || e is DllNotFoundException
+                                      || e is InvalidDataException || e is System.Xml.XmlException)
             {
                 return ToolResult.Error("BŁĄD: " + e.Message);
             }
@@ -108,7 +126,7 @@ namespace LokalneAI.Harness.Ocr
 
                 case "ocr_folder":
                 {
-                    var files = FolderFiles(call, out problem);
+                    var files = FolderFiles(call, IsOcrFile, "obrazów ani PDF-ów", out problem);
                     if (problem != null)
                     {
                         return ConfirmationDecision.Reject(problem);
@@ -125,6 +143,39 @@ namespace LokalneAI.Harness.Ocr
                 {
                     ResolveExisting(call, "pdf", out problem);
                     return problem != null ? ConfirmationDecision.Reject(problem) : ConfirmationDecision.NotNeeded;
+                }
+
+                case "czytaj_dokument":
+                {
+                    ResolveExisting(call, "dokument", out problem);
+                    return problem != null ? ConfirmationDecision.Reject(problem) : ConfirmationDecision.NotNeeded;
+                }
+
+                case "dokument_do_md":
+                {
+                    var plan = MarkdownPlan(call, out var folder, out var outputFolder, out problem);
+                    if (problem != null)
+                    {
+                        return ConfirmationDecision.Reject(problem);
+                    }
+
+                    var existing = plan.Count(p => File.Exists(p.Value));
+                    var warning = existing == 0 ? ""
+                        : "\n\nUWAGA: " + DocumentConverter.Count(existing, "plik .md już istnieje i zostanie nadpisany", "pliki .md już istnieją i zostaną nadpisane",
+                            "plików .md już istnieje i zostanie nadpisanych") + ".";
+                    if (folder == null)
+                    {
+                        return ConfirmationDecision.Ask((existing > 0 ? "Zamienić dokument na Markdown i nadpisać plik .md?\n\n" : "Zamienić dokument na Markdown i zapisać plik .md?\n\n")
+                            + plan[0].Key + "\n→ " + plan[0].Value + warning, existing > 0);
+                    }
+
+                    var nextToSources = string.Equals(folder, outputFolder, StringComparison.OrdinalIgnoreCase);
+                    return ConfirmationDecision.Ask("Zamienić " + DocumentConverter.Count(plan.Count, "plik", "pliki", "plików") + " na Markdown i zapisać "
+                        + (nextToSources ? "obok nich" : "w " + outputFolder) + "?\n\n"
+                        + string.Join("\n", plan.Take(12).Select(p => Path.GetFileName(p.Key) + " → " + Path.GetFileName(p.Value)))
+                        + (plan.Count > 12 ? "\n… i " + (plan.Count - 12) + " więcej" : "")
+                        + (Directory.Exists(outputFolder) ? "" : "\n\nFolder " + outputFolder + " zostanie utworzony.")
+                        + warning, existing > 0);
                 }
 
                 case "pdf_polacz":
@@ -226,7 +277,7 @@ namespace LokalneAI.Harness.Ocr
 
                 case "ocr_folder":
                 {
-                    var files = FolderFiles(call, out problem);
+                    var files = FolderFiles(call, IsOcrFile, "obrazów ani PDF-ów", out problem);
                     if (problem != null)
                     {
                         return problem;
@@ -272,6 +323,12 @@ namespace LokalneAI.Harness.Ocr
 
                 case "pdf_czytaj":
                     return ReadPdf(call);
+
+                case "czytaj_dokument":
+                    return ReadDocument(call, cancellationToken);
+
+                case "dokument_do_md":
+                    return WriteMarkdown(call, cancellationToken);
 
                 case "pdf_info":
                 {
@@ -407,6 +464,240 @@ namespace LokalneAI.Harness.Ocr
             return header + "\n" + body + (last > 0 && last < count && string.IsNullOrWhiteSpace(spec) ? "\n… dalsze strony: pdf_czytaj z od_strony=" + (last + 1) : "");
         }
 
+        /// <summary><c>czytaj_dokument</c>: Markdown dokumentu po częściach najwyżej po <see cref="OcrOptions.MaxOutputChars"/> znaków.</summary>
+        private string ReadDocument(ToolCall call, CancellationToken cancellationToken)
+        {
+            var path = ResolveExisting(call, "dokument", out var problem);
+            if (problem != null)
+            {
+                return problem;
+            }
+
+            var part = WholeNumber(call, "czesc", out var raw) ?? (raw == null ? 1 : 0);
+            var conversion = Converted(path, cancellationToken);
+            var parts = DocumentConverter.SplitParts(conversion.Markdown, _options.MaxOutputChars);
+            if (part < 1 || part > parts.Count)
+            {
+                return "BŁĄD: nie ma części " + (raw ?? part.ToString(CultureInfo.InvariantCulture)) + " — dokument ma "
+                    + DocumentConverter.Count(parts.Count, "część", "części", "części") + ", podaj czesc od 1 do " + parts.Count + ".";
+            }
+
+            var text = new StringBuilder("OK ").Append(path).Append(" — ").Append(conversion.Summary())
+                .Append(" — część ").Append(part).Append(" z ").Append(parts.Count).Append('\n').Append(parts[part - 1]);
+            if (part < parts.Count)
+            {
+                text.Append("\n… dalsza część: czytaj_dokument z czesc=").Append(part + 1);
+            }
+
+            return text.ToString();
+        }
+
+        /// <summary><c>dokument_do_md</c>: zamienia plik albo pliki folderu i zapisuje .md; błędy pojedynczych plików zbiera bez przerywania.</summary>
+        private string WriteMarkdown(ToolCall call, CancellationToken cancellationToken)
+        {
+            var plan = MarkdownPlan(call, out var folder, out var outputFolder, out var problem);
+            if (problem != null)
+            {
+                return problem;
+            }
+
+            if (folder == null)
+            {
+                var conversion = Converted(plan[0].Key, cancellationToken);
+                var written = DocumentConverter.Write(conversion, plan[0].Value);
+                var single = new StringBuilder("OK ").Append(plan[0].Key).Append(" → ").Append(written).Append(": ").Append(conversion.Summary());
+                foreach (var note in conversion.Notes)
+                {
+                    single.Append("\nUwaga: ").Append(note);
+                }
+
+                return single.ToString();
+            }
+
+            Directory.CreateDirectory(outputFolder);
+            var lines = new StringBuilder();
+            var failures = 0;
+            foreach (var item in plan)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var name = Path.GetFileName(item.Key);
+                try
+                {
+                    var conversion = Converted(item.Key, cancellationToken);
+                    DocumentConverter.Write(conversion, item.Value);
+                    lines.Append('\n').Append(name).Append(" → ").Append(Path.GetFileName(item.Value)).Append(": ").Append(conversion.Summary());
+                    if (conversion.Notes.Count > 0)
+                    {
+                        lines.Append(" (uwagi: ").Append(string.Join("; ", conversion.Notes)).Append(')');
+                    }
+                }
+                catch (Exception e) when (e is OcrException || e is IOException || e is UnauthorizedAccessException || e is Tesseract.TesseractException || e is DllNotFoundException)
+                {
+                    failures++;
+                    lines.Append('\n').Append(name).Append(": ").Append(e.Message);
+                }
+            }
+
+            var where = folder + (string.Equals(folder, outputFolder, StringComparison.OrdinalIgnoreCase) ? "" : " → " + outputFolder);
+            var header = failures == plan.Count
+                ? "BŁĄD: nie udało się zamienić na Markdown żadnego z " + DocumentConverter.Count(plan.Count, "pliku", "plików", "plików") + " w " + where + ":"
+                : "OK Markdown z " + DocumentConverter.Count(plan.Count - failures, "pliku", "plików", "plików") + " w " + where + ":";
+            if (failures > 0 && failures < plan.Count)
+            {
+                lines.Append("\nNie udało się: ").Append(DocumentConverter.Count(failures, "plik", "pliki", "plików")).Append('.');
+            }
+
+            return header + lines;
+        }
+
+        /// <summary>
+        /// Pary (dokument, plik .md) dla <c>dokument_do_md</c>. <paramref name="folder"/> null = jeden plik; przy folderze
+        /// <paramref name="outputFolder"/> to folder na pliki .md (<c>wynik</c> albo ten sam folder). Wyniki tylko w dozwolonych folderach,
+        /// nigdy na plik źródłowy.
+        /// </summary>
+        private List<KeyValuePair<string, string>> MarkdownPlan(ToolCall call, out string folder, out string outputFolder, out string problem)
+        {
+            folder = null;
+            outputFolder = null;
+            var plan = new List<KeyValuePair<string, string>>();
+            if (string.IsNullOrWhiteSpace(call.GetString("sciezka")))
+            {
+                problem = "BŁĄD: podaj dokument albo folder do zamiany na Markdown (sciezka).";
+                return plan;
+            }
+
+            var source = _files.Resolve(call.GetString("sciezka"), out problem);
+            if (problem != null)
+            {
+                return plan;
+            }
+
+            var target = call.GetString("wynik");
+            if (Directory.Exists(source))
+            {
+                var files = FolderFiles(call, DocumentConverter.IsSupported, "dokumentów do zamiany (" + string.Join(", ", DocumentConverter.Extensions) + ")", out problem);
+                if (problem != null)
+                {
+                    return plan;
+                }
+
+                folder = source;
+                outputFolder = source;
+                if (!string.IsNullOrWhiteSpace(target))
+                {
+                    outputFolder = _files.Resolve(target, out problem);
+                    if (problem != null)
+                    {
+                        return plan;
+                    }
+
+                    if (File.Exists(outputFolder))
+                    {
+                        problem = "BŁĄD: " + outputFolder + " to plik — przy zamianie folderu wynik ma być folderem na pliki .md.";
+                        return plan;
+                    }
+                }
+
+                foreach (var file in files)
+                {
+                    plan.Add(new KeyValuePair<string, string>(file, Path.Combine(outputFolder, Path.GetFileName(file) + ".md")));
+                }
+
+                return plan;
+            }
+
+            var path = ResolveExisting(call, "dokument", out problem);
+            if (problem != null)
+            {
+                return plan;
+            }
+
+            var output = DocumentConverter.MarkdownPathFor(path);
+            if (!string.IsNullOrWhiteSpace(target))
+            {
+                output = _files.Resolve(target, out problem);
+                if (problem != null)
+                {
+                    return plan;
+                }
+
+                if (Directory.Exists(output))
+                {
+                    output = Path.Combine(output, Path.GetFileName(path) + ".md");
+                }
+                else if (!string.Equals(Path.GetExtension(output), ".md", StringComparison.OrdinalIgnoreCase))
+                {
+                    problem = "BŁĄD: plik wynikowy ma mieć rozszerzenie .md (jest " + Path.GetFileName(output) + ").";
+                    return plan;
+                }
+                else if (!Directory.Exists(Path.GetDirectoryName(output)))
+                {
+                    problem = "BŁĄD: nie ma folderu " + Path.GetDirectoryName(output) + ".";
+                    return plan;
+                }
+            }
+
+            if (string.Equals(output, path, StringComparison.OrdinalIgnoreCase))
+            {
+                problem = "BŁĄD: plik wynikowy to sam dokument " + path + " — nie nadpisuję go, podaj plik .md.";
+                return plan;
+            }
+
+            plan.Add(new KeyValuePair<string, string>(path, output));
+            return plan;
+        }
+
+        /// <summary>Zamiana z pamięci ostatnich <see cref="CachedConversions"/> (klucz: ścieżka, czas zapisu, rozmiar, ustawienia OCR) albo nowa.</summary>
+        private DocumentConversion Converted(string path, CancellationToken cancellationToken)
+        {
+            var info = new FileInfo(path);
+            var key = path.ToUpperInvariant() + "|" + info.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture) + "|" + info.Length.ToString(CultureInfo.InvariantCulture)
+                      + "|" + _options.Languages + "|" + _options.OcrWhenNoText + "|" + _options.JoinHyphenation;
+            lock (_conversions)
+            {
+                var hit = _conversions.FindIndex(c => c.Key == key);
+                if (hit >= 0)
+                {
+                    var found = _conversions[hit];
+                    _conversions.RemoveAt(hit);
+                    _conversions.Add(found);
+                    return found.Value;
+                }
+            }
+
+            var conversion = _converter.Convert(path, cancellationToken);
+            Interlocked.Increment(ref _conversionCount);
+            lock (_conversions)
+            {
+                _conversions.RemoveAll(c => c.Key == key);
+                _conversions.Add(new KeyValuePair<string, DocumentConversion>(key, conversion));
+                while (_conversions.Count > CachedConversions)
+                {
+                    _conversions.RemoveAt(0);
+                }
+            }
+
+            return conversion;
+        }
+
+        /// <summary>Liczba całkowita z argumentu (liczba albo tekst z cyframi); null, gdy brak (<paramref name="raw"/> null) albo niepoprawna.</summary>
+        private static int? WholeNumber(ToolCall call, string name, out string raw)
+        {
+            raw = null;
+            if (!call.Arguments.TryGetProperty(name, out var value) || value.ValueKind == JsonValueKind.Null)
+            {
+                return null;
+            }
+
+            raw = value.ValueKind == JsonValueKind.String ? value.GetString() : value.GetRawText();
+            if (value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var number) && number == Math.Floor(number) && Math.Abs(number) < int.MaxValue)
+            {
+                return (int)number;
+            }
+
+            return value.ValueKind == JsonValueKind.String && int.TryParse(raw.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) ? parsed : (int?)null;
+        }
+
         private string Report(string path, OcrResult result, bool save, string note = "")
         {
             var text = new StringBuilder("OK ").Append(path).Append(" — OCR (").Append(result.Languages).Append("): ").Append(result.Summary()).Append(note);
@@ -507,7 +798,7 @@ namespace LokalneAI.Harness.Ocr
 
         private static bool Near(double value, double expected) => Math.Abs(value - expected) <= 3;
 
-        /// <summary>Istniejący plik w dozwolonym folderze o właściwym typie („pdf”, „obraz” albo null = dowolny).</summary>
+        /// <summary>Istniejący plik w dozwolonym folderze o właściwym typie („pdf”, „obraz”, „dokument” — do Markdown — albo null = dowolny).</summary>
         private string ResolveExisting(ToolCall call, string kind, out string problem)
         {
             var path = _files.Resolve(call.GetString("sciezka"), out problem);
@@ -518,8 +809,16 @@ namespace LokalneAI.Harness.Ocr
 
             if (!File.Exists(path))
             {
-                problem = Directory.Exists(path) ? "BŁĄD: " + path + " to folder, nie plik (do folderu: ocr_folder)." : "BŁĄD: nie ma pliku " + path + " (szukaj_plikow pokaże, co jest w folderze).";
+                problem = Directory.Exists(path)
+                    ? "BŁĄD: " + path + " to folder, nie plik (do folderu: " + (kind == "dokument" ? "dokument_do_md" : "ocr_folder") + ")."
+                    : "BŁĄD: nie ma pliku " + path + " (szukaj_plikow pokaże, co jest w folderze).";
                 return null;
+            }
+
+            if (kind == "dokument")
+            {
+                problem = DocumentConverter.UnsupportedProblem(path);
+                return problem == null ? path : null;
             }
 
             if (kind == "pdf" && !OcrOptions.IsPdf(path))
@@ -615,7 +914,13 @@ namespace LokalneAI.Harness.Ocr
             return files;
         }
 
-        private List<string> FolderFiles(ToolCall call, out string problem)
+        private static bool IsOcrFile(string path) => OcrOptions.IsImage(path) || OcrOptions.IsPdf(path);
+
+        /// <summary>
+        /// Pliki z folderu <c>sciezka</c> (bez podfolderów) pasujące do <c>wzorzec</c> i do <paramref name="accept"/>, najwyżej
+        /// <see cref="OcrOptions.MaxFilesPerFolder"/>; <paramref name="what"/> do komunikatu, np. „obrazów ani PDF-ów”.
+        /// </summary>
+        private List<string> FolderFiles(ToolCall call, Func<string, bool> accept, string what, out string problem)
         {
             var folder = _files.Resolve(string.IsNullOrWhiteSpace(call.GetString("sciezka")) ? "." : call.GetString("sciezka"), out problem);
             if (problem != null)
@@ -630,13 +935,19 @@ namespace LokalneAI.Harness.Ocr
             }
 
             var pattern = (call.GetString("wzorzec") ?? "").Trim();
+            if (pattern.IndexOfAny(new[] { '\\', '/', ':' }) >= 0 || pattern.Contains(".."))
+            {
+                problem = "BŁĄD: wzorzec to sama nazwa pliku z * i ?, np. *.pdf albo skan_2024* — bez folderów (folder podaj w sciezka).";
+                return new List<string>();
+            }
+
             var files = Directory.GetFiles(folder, pattern.Length == 0 ? "*" : pattern)
-                .Where(f => OcrOptions.IsImage(f) || OcrOptions.IsPdf(f))
+                .Where(accept)
                 .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
                 .ToList();
             if (files.Count == 0)
             {
-                problem = "BŁĄD: w " + folder + " nie ma obrazów ani PDF-ów" + (pattern.Length > 0 ? " pasujących do " + pattern : "") + ".";
+                problem = "BŁĄD: w " + folder + " nie ma " + what + (pattern.Length > 0 ? " pasujących do " + pattern : "") + ".";
                 return files;
             }
 

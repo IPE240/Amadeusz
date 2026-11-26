@@ -95,6 +95,8 @@ public partial class MainWindow : Window
             CodeView.RebuildSession();
         };
         CodeView.CredentialsRequested += (_, _) => OpenSettingsSection(SectionCredentials);
+        _viewModel.Network.SharingStopped += (_, reason) => _tray?.ShowBalloon("Udostępnianie wyłączone", reason);
+        _viewModel.OllamaNoticeRequested += (_, notice) => _viewModel.ApplyOllamaChoice(notice, OllamaUpdateDialog.Show(IsVisible ? this : null, notice));
         _viewModel.WorkProfiles.Changed += (_, _) => CodeView.ReloadWorkProfiles();
         _viewModel.Skills.Changed += (_, _) => CodeView.RebuildSession(); // nowa wiedza albo źródła — następne polecenie z nowym indeksem
         CodeView.WorkProfilesChanged += (_, _) => _viewModel.WorkProfiles.Reload();
@@ -161,6 +163,42 @@ public partial class MainWindow : Window
         if (e.NewValue is false && sender is FrameworkElement { DataContext: CredentialRow row })
         {
             _viewModel.Credentials.Commit(row);
+        }
+    }
+
+    /// <summary>Ustawienia → Udostępnianie → „Zapisz hasło”: hasło gości tego komputera do Menedżera poświadczeń.</summary>
+    private async void SaveGuestPassword_Click(object sender, RoutedEventArgs e)
+    {
+        if (GuestPasswordBox.Password.Length == 0)
+        {
+            MessageBox.Show(this, "Wpisz hasło dla gości (co najmniej 8 znaków).", "Hasło dla gości", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var error = await _viewModel.Network.SaveGuestPasswordAsync(GuestPasswordBox.Password);
+        if (error is null)
+        {
+            GuestPasswordBox.Clear();
+        }
+        else
+        {
+            MessageBox.Show(this, error, "Hasło dla gości", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    /// <summary>„Usuń hasło”: bez hasła brama nie wpuszcza nikogo, więc udostępnianie też się wyłącza.</summary>
+    private async void RemoveGuestPassword_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_viewModel.Network.HasGuestPassword)
+        {
+            return;
+        }
+
+        var answer = MessageBox.Show(this, "Usunąć hasło dla gości? Udostępnianie innym komputerom wyłączy się.", "Hasło dla gości",
+            MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
+        if (answer == MessageBoxResult.Yes && await _viewModel.Network.SaveGuestPasswordAsync("") is { } error)
+        {
+            MessageBox.Show(this, error, "Hasło dla gości", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 

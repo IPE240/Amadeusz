@@ -44,6 +44,8 @@
     <Using Remove="System.Drawing" />
     <!-- Sylwetka Mozarta do ikony w zasobniku (bez pliku — sylwetka zastępcza narysowana w kodzie). -->
     <Resource Include="Assets\mozart.png" Condition="Exists('Assets\mozart.png')" />
+    <!-- Instrukcja „Jak dodać nowe umiejętności” (Ustawienia → Umiejętności): w programie, bo Amadeusz.exe jest jednoplikowy. -->
+    <EmbeddedResource Include="Assets\jak-dodac-umiejetnosc.html" LogicalName="LokalneAI.App.JakDodacUmiejetnosc.html" />
   </ItemGroup>
 
 </Project>

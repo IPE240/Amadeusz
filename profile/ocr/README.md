@@ -2,7 +2,7 @@
 
 OCR robi skrypt, nie model: Tesseract 5 (Apache 2.0, dane tessdata_fast) rozpoznaje obraz, PDFium renderuje strony PDF,
 a model dostaje gotowy tekst z pewnością rozpoznania. Ustawienia (języki, obrót, układ, próg pewności, reguły ignorowania,
-rozdzielczość, folder danych języków) są w oknie: Ustawienia → OCR. Obrazek wklejony do pola rozmowy (Ctrl+V w Code albo
+rozdzielczość, folder danych języków) są w oknie: Ustawienia → OCR i czytanie plików. Obrazek wklejony do pola rozmowy (Ctrl+V w Code albo
 w Czacie) jest rozpoznawany od razu — tekst z nagłówkiem `[obraz wklejony: … — OCR 93%, 48 słów]` trafia do pola, użytkownik
 dopisuje polecenie i wysyła. Model dostaje tekst; model, który widzi obrazy (gemma4, qwen3.5, Claude, GPT), także sam obraz.
 
@@ -40,7 +40,7 @@ Polecenia `pdf_polacz`, `pdf_wytnij` i `pdf_obroc` są w umiejętności `office`
 - `OcrLanguages`: dane języków pobierane z `https://github.com/tesseract-ocr/tessdata_fast` do
   `%LOCALAPPDATA%\LokalneAI\tessdata` (kilka MB na język; `osd` ok. 10 MB) przy pierwszym użyciu albo przyciskiem w ustawieniach.
 - Natywne dll (x64): `tesseract50.dll`, `leptonica-1.82.0.dll`, `pdfium.dll` — kopiowane przez paczki NuGet do folderu programu.
-- Okno: `OcrViewModel` (Ustawienia → OCR, `AppSettings.Ocr*`), `OcrViewModel.ToOptions` dla wykonawcy w zakładce Code,
+- Okno: `OcrViewModel` (Ustawienia → OCR i czytanie plików, `AppSettings.Ocr*`), `OcrViewModel.ToOptions` dla wykonawcy w zakładce Code,
   `HarnessPanel.ImagePasted` i `QuestionBox_Pasting` dla wklejonych obrazków (zapis do `.amadeusz\obrazy\` folderu rozmowy
   albo `Dokumenty\Amadeusz\Czat\obrazy\`).
 

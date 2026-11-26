@@ -15,7 +15,7 @@ public class SafetyCorpusTests
     private const string Work = @"C:\Projekty\1095_WSP";
     private static readonly string[] Allowed = { @"C:\Projekty", @"C:\ODS" };
 
-    private static readonly HarnessProfile Tools = HarnessProfile.Combine(new[] { "komputer", "office", "ocr" }
+    private static readonly HarnessProfile Tools = HarnessProfile.Combine(new[] { "komputer", "office", "ocr", "czytanie" }
         .Select(n => HarnessProfile.Load(Paths.Profile(n)))).WithInternet();
 
     [Fact]

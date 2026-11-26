@@ -1,14 +1,38 @@
-# Gdzie liczyć: liczenie na innym komputerze (mocniejsza karta)
+# Gdzie liczyć: lista komputerów, pole licz, komputer główny, liczenie na innym komputerze
 
-**Ustawienia → Gdzie liczyć → Na innym komputerze w sieci**: wpisz nazwę (np. PC-ODS12) albo IP i kliknij **Połącz**, albo **Szukaj w sieci** i **Użyj**. Po połączeniu lista modeli u góry okna pokazuje modele tamtego komputera, a pasek na dole „Liczy: …”. Rozmowa zostaje na Twoim PC: brama za każdym razem wysyła tamtemu komputerowi całe zapytanie z kontekstem, a on tylko liczy i niczego nie zapisuje. Programy podpięte do Twojej bramy (127.0.0.1:11435) też liczą tam. Zakładka Code sama zmniejsza kontekst do limitu tamtego komputera.
+**Ustawienia → Gdzie liczyć** to jedna lista komputerów. Pierwszy wiersz to „Ten komputer”, niżej inne: adres (nazwa, np. PC-ODS12, albo IP), **Sprawdź** i ×; „+” dodaje wiersz, **Szukaj w sieci** → **Dodaj** dopisuje znaleziony komputer. Pole **licz** = na tym komputerze wolno liczyć (zamiast zajętego głównego i dla podagentów). Kółko **główny** = tu zapytania idą najpierw; wybór innego komputera go sprawdza i pyta o jego hasło gościa (zapis: Menedżer poświadczeń, typ „Amadeusz”). Głównego nie da się odznaczyć. Lista modeli u góry okna pokazuje modele głównego. Rozmowa zostaje na Twoim PC: komputer, który liczy, dostaje całe zapytanie i niczego nie zapisuje. Dawne „Na innym komputerze w sieci” i „Komputery dla podagentów” to teraz ta jedna lista.
 
-# Udostępnianie tego komputera innym (przełącznik, zapora, limit kontekstu)
+# Który komputer liczy: główny zajęty, wolny zapasowy, X-LokalneAI-Liczyl
 
-Na mocnym komputerze: (1) **Ustawienia → Udostępnianie** → zaznacz „Pozwalaj na przeliczanie zapytań z innych komputerów”; (2) kliknij **Otwórz port w zaporze…** i zatwierdź UAC (raz); (3) program musi działać — wystarczy w zasobniku. Brama wpuszcza tylko komputery z tej samej podsieci i tylko liczenie (bez pobierania i usuwania modeli). Limit kontekstu dla innych (domyślnie 16384) chroni pamięć karty: większe zapytanie dostaje błąd, nie obcięcie. `keep_alive` innych zastępuje wartość właściciela (5 min). Bez hasła i bez szyfrowania — nie wysyłaj na cudzy PC danych osobowych (np. godzin z CDE).
+Zasada (2026-11-26): tego, co się liczy, nic nie przerywa, a nowe zapytanie nie czeka na komputer zajęty długim zadaniem. Brama Twojego PC wybiera: (1) główny, gdy wolny; (2) inny wolny zaznaczony, który ma już model w pamięci karty; (3) główny zajęty krócej niż 5 s, gdy nikt u niego nie czeka; (4) inny wolny, choćby musiał wczytać model; (5) najkrótsza kolejka; (6) nikt nie obsłuży — główny. Kto policzył: nagłówek odpowiedzi `X-LokalneAI-Liczyl`, a w kolejce stan „na <komputer>”. Listy modeli (/api/tags, /api/ps) daje zawsze główny.
+
+# Kiedy komputer z listy nie liczy: brak modelu, karta, kontekst, odrzucone hasło gościa
+
+Komputer obsłuży zapytanie, gdy: odpowiada i udostępnia; przyjął hasło gościa; ma model — wpisany wprost pod dokładnie tą nazwą z Ollamy (równoważne tylko `:latest`), a „domyślny” pod nazwą z jego ustawień albo z listy pytającego; model z kontekstem mieści się w jego karcie z zapasem 40% (u głównego nie sprawdzane; bez num_ctx szacunek z kontekstem 4096); przyjmuje taki kontekst. Komputer, który odrzucił hasło gościa, jest pomijany przez 5 minut — zapisanie hasła albo zmiana ustawień zaczyna od nowa. Hasło innego komputera: Ustawienia → Menedżer poświadczeń, typ „Amadeusz”.
+
+# Model „domyślny” (domyslny): model domyślny komputera, który liczy, stały kontekst
+
+Pozycja **domyślny** na górze listy modeli (w zapytaniu model `domyslny`) = model domyślny komputera, który liczy. Jego brama wstawia swój „Model domyślny” (Ustawienia → Udostępnianie) i stały „Kontekst tego komputera”, więc Ollama nie przeładowuje modelu przy zmianie pytającego; większy num_ctx = błąd 400. Komputer bez modelu domyślnego bierze pierwszy zainstalowany model z listy pytającego (nagłówek `X-LokalneAI-Modele`: „modele” z profil.json umiejętności i qwen3.5:9b; `qwen3.5:9b` pasuje też do `qwen3.5:9b-q4_K_M`), a bez niej model już wczytany. Po aktualizacji z 2026-11-26 każda instalacja raz przełącza się na „domyślny”. Model wybrany wprost (np. do porównań) działa jak dotąd: dokładna nazwa, kontekst do limitu.
+
+# Udostępnianie tego komputera innym (hasło gości, przełącznik, zapora, limit kontekstu)
+
+Na mocnym komputerze, **Ustawienia → Udostępnianie**: (1) wpisz **Hasło dla gości** (min. 8 znaków; może być jak do pulpitu zdalnego) i **Zapisz hasło** — bez hasła przełącznik się nie włączy; (2) zaznacz „Pozwalaj na przeliczanie zapytań z innych komputerów”; (3) **Otwórz port w zaporze…** i UAC (raz); (4) program musi działać — wystarczy w zasobniku. Brama wpuszcza tylko podsieć, tylko liczenie (bez pobierania i usuwania modeli). „Kontekst tego komputera” (domyślnie 16384) to limit dla innych: większe zapytanie dostaje błąd, nie obcięcie. Właściciel widzi treść zapytań — nie wysyłaj na cudzy PC danych osobowych (np. godzin z CDE).
+
+# Udostępnianie: Kontekst tego komputera, Gniazda (OLLAMA_NUM_PARALLEL), Model domyślny, dozwolone modele
+
+W Ustawieniach → Udostępnianie: **Kontekst tego komputera** (dawniej „Największy kontekst dla innych”) — limit kontekstu od innych i stały kontekst modelu „domyślny”. **Gniazda** (auto albo 1–4) — ile zapytań naraz liczy Ollama; auto = 1 poniżej 12 GB pamięci karty, 2 od 12 GB, 4 od 24 GB. Program zapisuje zmienną OLLAMA_NUM_PARALLEL; Ollamę trzeba wtedy zamknąć (ikona lamy → Quit Ollama) i uruchomić ponownie. **Model domyślny** — nim ten komputer liczy zapytania z modelem „domyślny”; „z listy umiejętności” = pierwszy z listy pytającego. **Modele, które wolno liczyć innym komputerom** — wszystkie zaznaczone = bez ograniczeń; model domyślny zawsze dozwolony; gość z innym modelem dostaje błąd 400.
+
+# Co inne komputery widzą bez hasła gościa (lokalneai/info, model domyślny, wczytany model)
+
+Komputer z podsieci bez hasła gościa widzi w opisie bramy (`/lokalneai/info`) i w „Szukaj w sieci” tylko: nazwę, wersję, port, udostępnianie, szyfrowanie i odcisk, kartę z pamięcią i temperaturą, gniazda, kolejkę (liczy, czeka, od ilu sekund) i kontekst. Model domyślny, dozwolone i wczytane modele oraz szybkość (`model_domyslny`, `modele`, `wczytane`, `tokeny_na_s`) widać tylko na tym komputerze (127.0.0.1) i z dobrym hasłem gościa — inaczej każdy w sieci wiedziałby, kto i kiedy używa AI (decyzja z 2026-11-26). Złe hasło przy opisie liczy się do przerwy (5 złych w 10 min). Gość widzi i liczy tylko dozwolone modele (/api/show innego — 403), a jego zapytanie bez num_ctx dostaje kontekst tego komputera.
+
+# Hasło gościa, szyfrowanie i zmiana adresu sieciowego
+
+Inne komputery łączą się tylko przez **HTTPS** (certyfikat samopodpisany tego PC, odcisk w Ustawieniach → Udostępnianie) i tylko z **hasłem gościa**. Gość zapamiętuje odcisk przy pierwszym połączeniu; inny certyfikat = połączenie przerwane przed wysłaniem hasła („Certyfikat … jest inny”) — zaufaj nowemu tylko po porównaniu odcisku. 5 złych haseł z jednego komputera w 10 min = 10 min przerwy. Brama słucha tylko na kartach sieci lokalnej z prywatnym IPv4, nie przez VPN. **Zmiana adresu sieciowego (inna sieć, DHCP) sama wyłącza udostępnianie** — trzeba je świadomie włączyć ponownie. Hasła innych komputerów: Ustawienia → Menedżer poświadczeń, typ „Amadeusz”; hasło zapisane pod nazwą komputera idzie pod jego inny adres (np. IP) tylko wtedy, gdy oba adresy mają ten sam przypięty certyfikat.
 
 # Kolejka: kto liczy, kto czeka, pierwszeństwo, Odrzuć
 
-**Ustawienia → Kolejka** pokazuje każde zapytanie: kto (ten komputer albo NAZWA-PC z adresem IP), program (Czat, Code: tekla, Podagent 2…), model i stan (czeka / liczy / na innym komputerze, sekundy). Ollama liczy jedno zapytanie naraz, reszta czeka w bramie. Zapytania z tego komputera mają pierwszeństwo; zapytanie innego komputera po 60 s czekania wraca do kolejności przyjścia. Z innych komputerów może czekać najwyżej 8 zapytań (dziewiąte: „kolejka pełna”). **Odrzuć** przerywa zapytanie innego komputera. Czat pokazuje „Czeka w kolejce — przed nim: …”.
+**Ustawienia → Kolejka** pokazuje każde zapytanie: kto (ten komputer albo NAZWA-PC z adresem IP), program (Czat, Code: tekla, Podagent 2…), model i stan (czeka / liczy / na <komputer>, sekundy). Ollama liczy naraz tyle zapytań, ile ma gniazd (na karcie 8 GB — jedno), reszta czeka w bramie. Zapytania z tego komputera mają pierwszeństwo; zapytanie innego komputera po 60 s czekania wraca do kolejności przyjścia. Z innych komputerów może czekać najwyżej 8 zapytań (dziewiąte: „kolejka pełna”). **Odrzuć** przerywa zapytanie innego komputera. Czat pokazuje „Czeka w kolejce — przed nim: …”.
 
 # Liczniki tokenów w kolejce: który komputer ile tokenów, Resetuj
 
@@ -20,4 +44,8 @@ Inny komputer widzi w kolejce i licznikach nazwę Windows pytającego PC i jego 
 
 # Podagenci: komputery dla podagentów, zlec_podagentowi, Przerwij
 
-Zakładka Code może zlecać części pracy podagentom (narzędzie `zlec_podagentowi`): osobne sesje z własnym modelem, liczone równolegle; podagent nie widzi rozmowy, dostaje tylko zadanie. Komputery: **Ustawienia → Gdzie liczyć → Komputery dla podagentów** — przełącznik „Ten komputer” i lista innych („+”, **Sprawdź**, ×). Tamte komputery muszą udostępniać model. Program sam wybiera najmniej obciążony komputer i model mieszczący się w jego karcie. W trakcie każdy podagent to kafelek nad polem polecenia z przyciskiem **Przerwij**; potem rozwijany wpis z przebiegiem.
+Zakładka Code może zlecać części pracy podagentom (narzędzie `zlec_podagentowi`): osobne sesje z własnym modelem, liczone równolegle; podagent nie widzi rozmowy, dostaje tylko zadanie. Komputery: zaznaczone („licz”) na liście **Ustawienia → Gdzie liczyć**, także „Ten komputer”. Tamte komputery muszą udostępniać model. Program sam wybiera najmniej obciążony komputer i model mieszczący się w jego karcie. W trakcie każdy podagent to kafelek nad polem polecenia z przyciskiem **Przerwij**; potem rozwijany wpis z przebiegiem.
+
+# Gniazda, pamięć karty i pamięć podręczna promptu: pomiar na RTX 4060 8 GB
+
+Pomiar z 2026-11-26 (RTX 4060 8 GB, Ollama 0.40.18, qwen3.5:9b-q4_K_M). Dwóch pytających na zmianę nie traci pamięci podręcznej promptu: Ollama zachowuje stan bezczynnego gniazda, więc powtórzony prompt 2212 tokenów czyta w 0,06 s zamiast 1,2 s, także gdy w międzyczasie liczyła cudzy. Pamięć: 1 gniazdo i 8k — 5,95 GB (88% modelu na karcie), 2 gniazda i 8k — 6,25 GB (84%), 1 gniazdo i 16k — 6,23 GB (84%), 2 gniazda i 16k — 6,84 GB (76%). Gniazdo dokłada tylko pamięć kontekstu, ale na 8 GB drugie spycha więcej modelu na procesor — dlatego „auto” daje 1 gniazdo poniżej 12 GB. Kart od 12 GB nie mierzono.

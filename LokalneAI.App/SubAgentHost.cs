@@ -11,7 +11,7 @@ namespace LokalneAI.App;
 /// <summary>Co zakładka Code daje gospodarzowi podagentów: komputery, umiejętności, model główny i sposób budowy sesji.</summary>
 internal sealed class SubAgentHostOptions
 {
-    /// <summary>Inne komputery z Ustawień → Gdzie liczyć → Komputery dla podagentów.</summary>
+    /// <summary>Inne komputery zaznaczone w Ustawieniach → Gdzie liczyć.</summary>
     public IReadOnlyList<AgentMachineSetting> Machines { get; init; } = [];
 
     /// <summary>Podagenci mogą liczyć na tym komputerze (jego karcie) — niezależnie od „Gdzie liczyć”.</summary>
@@ -139,6 +139,7 @@ internal sealed class SubAgentHost : ISubAgentHost
         }
 
         var context = machine.MaxContext > 0 ? Math.Min(_options.ContextLength, machine.MaxContext) : _options.ContextLength;
+        // Inny komputer: HTTPS z przypiętym certyfikatem i hasłem gościa (wspólny łańcuch okna); ten komputer — zwykłe połączenie z bramą okna.
         var llm = new OllamaLlmClient(new OllamaOptions
         {
             Url = machine.Url,
@@ -152,7 +153,7 @@ internal sealed class SubAgentHost : ISubAgentHost
             Headers = machine.IsLocal
                 ? new Dictionary<string, string> { [GatewayHeaders.Forwarded] = "1" }
                 : new Dictionary<string, string> { [GatewayHeaders.Computer] = GatewayHeaders.Encode(Environment.MachineName) },
-        });
+        }, machine.IsLocal ? null : RemoteGateways.Handler);
         var info = new SubAgentInfo
         {
             Number = request.Number,
@@ -212,7 +213,7 @@ internal sealed class SubAgentHost : ISubAgentHost
         {
             if (!machine.IsLocal)
             {
-                var probe = await GatewayServer.ProbeAsync(machine.Url, TimeSpan.FromSeconds(4), null, cancellationToken);
+                var probe = await GatewayServer.ProbeAsync(machine.Url, TimeSpan.FromSeconds(4), RemoteGateways.Trust, checkPassword: true, cancellationToken);
                 if (probe.Info is null)
                 {
                     machine.Models = [];
@@ -220,6 +221,14 @@ internal sealed class SubAgentHost : ISubAgentHost
                     return;
                 }
 
+                if (probe.PasswordRejected)
+                {
+                    machine.Models = [];
+                    machine.Error = probe.Error; // brama tamtego komputera mówi, gdzie wpisać hasło
+                    return;
+                }
+
+                RemoteGateways.Remember(new Uri(machine.Url).Host, probe.Info.Computer);
                 if (!probe.Info.Sharing)
                 {
                     machine.Models = [];
@@ -234,7 +243,11 @@ internal sealed class SubAgentHost : ISubAgentHost
                 machine.QueueLength = probe.Info.Running + probe.Info.Waiting;
             }
 
-            using var ollama = new OllamaClient(machine.OllamaUrl) { ClientName = "Podagenci", MetadataTimeout = TimeSpan.FromSeconds(5) };
+            using var ollama = new OllamaClient(machine.OllamaUrl, machine.IsLocal ? null : RemoteGateways.Handler)
+            {
+                ClientName = "Podagenci",
+                MetadataTimeout = TimeSpan.FromSeconds(5),
+            };
             machine.Models = (await ollama.ListModelsAsync(cancellationToken)).ToList();
             try
             {

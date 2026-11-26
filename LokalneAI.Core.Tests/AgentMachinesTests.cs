@@ -162,4 +162,48 @@ public sealed class AgentMachinesTests : IDisposable
         var first = document.RootElement.GetProperty("entries")[0];
         Assert.False(first.TryGetProperty("children", out _));
     }
+
+    [Theory]
+    [InlineData("qwen3.5:9b-q4_K_M", "qwen3.5:9b", true)] // klucz bez kwantyzacji — ten sam model pod dłuższym tagiem
+    [InlineData("qwen3.5:9b", "qwen3.5:9b", true)]
+    [InlineData("qwen3.5:90b", "qwen3.5:9b", false)]
+    [InlineData("qwen3.5:4b-q4_K_M", "qwen3.5:9b", false)]
+    [InlineData("qwen3.5:9b", "qwen3.5:9b-q4_K_M", false)] // odwrotnie nie: dłuższy klucz jest dokładny
+    public void SameModel_KluczBezKwantyzacji(string name, string key, bool expected)
+        => Assert.Equal(expected, ModelChooser.SameModel(name, key));
+
+    [Theory]
+    [InlineData(null, 1)]
+    [InlineData(8.0, 1)]
+    [InlineData(11.0, 1)]
+    [InlineData(12.0, 2)]
+    [InlineData(16.0, 2)]
+    [InlineData(24.0, 4)]
+    [InlineData(48.0, 4)]
+    public void Gniazda_DobraneDoPamieciKarty(double? vramGb, int expected)
+        => Assert.Equal(expected, AppSettings.SlotsFor(vramGb));
+
+    [Fact]
+    public void Ustawienia_ListaKomputerow_ZaznaczenieModelDomyslnyIGniazda()
+    {
+        var settings = new AppSettings
+        {
+            AgentMachines =
+            [
+                new AgentMachineSetting { Address = "PC-A", Enabled = false },
+                new AgentMachineSetting { Address = "PC-B" },
+            ],
+            PreferredModel = "  qwen3.5:9b ",
+            AllowedModels = ["qwen3.5:9b", "QWEN3.5:9B", " ", "gemma4:12b"],
+            GatewaySlots = 9,
+        }.Normalize();
+
+        Assert.False(settings.AgentMachines[0].Enabled); // odznaczony zostaje na liście, ale nic do niego nie idzie
+        Assert.True(settings.AgentMachines[1].Enabled); // nowy wiersz jest zaznaczony
+        Assert.Equal("qwen3.5:9b", settings.PreferredModel);
+        Assert.Equal(["qwen3.5:9b", "gemma4:12b"], settings.AllowedModels);
+        Assert.Equal(4, settings.GatewaySlots);
+        Assert.Equal(0, new AppSettings().Normalize().GatewaySlots); // 0 = dobór po pamięci karty
+        Assert.Null(new AppSettings { PreferredModel = " " }.Normalize().PreferredModel);
+    }
 }

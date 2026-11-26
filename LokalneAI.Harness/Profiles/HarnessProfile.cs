@@ -73,6 +73,13 @@ namespace LokalneAI.Harness.Profiles
         public IList<string> CloudProviders { get; set; } = new List<string>();
 
         /// <summary>
+        /// Preferowane modele lokalne tej umiejętności od najlepszego (<c>modele</c> w <c>profil.json</c>; nazwy z Ollamy, np. qwen3.5:9b —
+        /// pasuje też qwen3.5:9b-q4_K_M). Gospodarz używa ich, gdy użytkownik wybierze model „domyślny”, a komputer, który liczy,
+        /// nie ma własnego modelu domyślnego.
+        /// </summary>
+        public IList<string> Models { get; set; } = new List<string>();
+
+        /// <summary>
         /// Czy profil pozwala na internet (<c>internet</c> w <c>profil.json</c>), gdy użytkownik go włączy. Brak pola = nie:
         /// np. w profilu z bazą danych model mógłby wysłać dane w zapytaniu do wyszukiwarki. To ustawienie domyślne — gospodarz może
         /// świadomie włączyć internet mimo braku zgody (<see cref="HarnessProfile.WithInternet"/> z <c>evenIfSkillsForbid</c>); okno
@@ -331,6 +338,9 @@ namespace LokalneAI.Harness.Profiles
                     (IEnumerable<string>)all[0].CloudProviders.Select(c => c?.Trim().ToLowerInvariant()),
                     (allowed, s) => allowed.Intersect(s.CloudProviders.Select(c => c?.Trim().ToLowerInvariant()))).Where(c => !string.IsNullOrEmpty(c)).ToList(),
                 Internet = all.All(s => s.Internet),
+                // Modele: suma w kolejności pierwszego wystąpienia, bez powtórzeń (wielkość liter bez znaczenia).
+                Models = all.SelectMany(s => s.Models).Select(m => m?.Trim()).Where(m => !string.IsNullOrEmpty(m))
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
             };
 
             return new HarnessProfile(string.Join("+", names), system.ToString().TrimEnd(), tools, settings, card.ToString().TrimEnd(),
@@ -556,6 +566,7 @@ namespace LokalneAI.Harness.Profiles
 
                 settings.ForbiddenRelations = GetStrings(root, "sql_zabronione");
                 settings.CloudProviders = GetStrings(root, "chmura");
+                settings.Models = GetStrings(root, "modele");
                 settings.Internet = root.TryGetProperty("internet", out var internet) && internet.ValueKind == JsonValueKind.True;
                 settings.Credential = GetString(root, "poswiadczenie");
                 if (root.TryGetProperty("sql_reguly", out var rules) && rules.ValueKind == JsonValueKind.Array)

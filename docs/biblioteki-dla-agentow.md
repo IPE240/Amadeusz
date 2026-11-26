@@ -506,7 +506,7 @@ Na koniec, jeśli działa Ollama: `LokalneAI.Eval test` (sekcja 10). Do prób ca
 | | `QueryResult` | wynik zapytania |
 | `LokalneAI.Harness.Office` | `OfficeExecutor`, `OfficeOptions` | Word, Excel, PowerPoint, Outlook przez COM (profil `office`): `AllowedRoots`, `WorkingFolder`, `ShowAfterEdit`, `Timeout`; `InstalledSummary()`, `IsOfficeInstalled()` |
 | | `OfficeException` | błąd Office’a z komunikatem po polsku dla modelu (wyjątek COM w `InnerException`) |
-| `LokalneAI.Harness.Ocr` | `OcrExecutor`, `OcrOptions`, `OcrRotation`, `OcrLayout` | polecenia `ocr_*` i `pdf_*` (umiejętności `ocr`, `office`): foldery, języki (`pol+eng`), obrót (auto przez `osd`), układ (tabela = zachowane odstępy), próg pewności, reguły ignorowania, dpi; `Engine` = silnik do własnego użytku |
+| `LokalneAI.Harness.Ocr` | `OcrExecutor`, `OcrOptions`, `OcrRotation`, `OcrLayout`, `DocumentConverter`, `DocumentConversion` | polecenia `ocr_*`, `pdf_*` i `czytaj_dokument`/`dokument_do_md` (umiejętności `ocr`, `office`, `czytanie`; `DocumentConverter.Convert` zamienia .docx, PDF i obrazy na Markdown bez AI): foldery, języki (`pol+eng`), obrót (auto przez `osd`), układ (tabela = zachowane odstępy), próg pewności, reguły ignorowania, dpi; `Engine` = silnik do własnego użytku |
 | | `OcrEngine`, `OcrResult`, `OcrException` | Tesseract na pliku, PNG z pamięci (np. schowek) albo stronach PDF: `RecognizeFile`, `RecognizePng`, `RecognizePdf`, `EnsureLanguages`; `IsAvailable()` = natywne dll działają |
 | | `OcrLanguages` | dane języków: `DefaultFolder`, `Missing`, `Available`, `DownloadMissingAsync` (tessdata_fast), `Known` z nazwami |
 | | `PdfTools`, `PdfInfo` | PDFium (tekst strony, render do PNG, `Info`) i PDFsharp (`Merge`, `ExtractPages`, `Rotate`); `ParsePages("1-3,5,8-")` |

@@ -10,9 +10,12 @@ Gotowe profile:
   wpisywanie wartości i formuł), Outlook (szkic maila, lista odebranych), PowerPoint (czytanie, nowy slajd), zapis kopii jako
   PDF; wykonawca `OfficeExecutor` z projektu `LokalneAI.Harness.Office` (COM zainstalowanego Office’a);
 - [profile/ocr](../profile/ocr): tekst ze skanów, zdjęć i PDF-ów bez warstwy tekstowej (`ocr_obraz`, `ocr_pdf`, `ocr_folder`,
-  `pdf_info`, `pdf_czytaj`) — Tesseract skryptem z ustawieniami z okna (Ustawienia → OCR: języki, obrót, układ, próg pewności,
+  `pdf_info`, `pdf_czytaj`) — Tesseract skryptem z ustawieniami z okna (Ustawienia → OCR i czytanie plików: języki, obrót, układ, próg pewności,
   reguły ignorowania); obrazek wklejony do pola rozmowy jest rozpoznawany od razu. Wykonawca `OcrExecutor` z `LokalneAI.Harness.Ocr`;
   ten sam wykonawca obsługuje polecenia `pdf_*` umiejętności `office` (scalanie, wycinanie, obrót stron);
+- [profile/czytanie](../profile/czytanie): Word `.docx`, PDF i obrazy jako Markdown, zamieniane przez program bez AI
+  (`czytaj_dokument`, `dokument_do_md`, `pdf_info`); `DocumentConverter` i wykonawca `OcrExecutor` z `LokalneAI.Harness.Ocr`,
+  domyślnie w każdym profilu razem z `formatowanie`;
 - [profile/rfem](../profile/rfem): modele RFEM 5 (.rf5) czytane z pliku bez programu Dlubal (`rfem_info`, `rfem_pret`, `rfem_wezel`,
   `rfem_przekroje`, `rfem_przypadki`, `rfem_sily`, `rfem_szukaj_pretow`): węzły, pręty z długością i przekrojem, materiały, przypadki
   i kombinacje, siły w prętach z wyników solvera, oraz model otwarty w uruchomionym RFEM 5 przez RF-COM (`rfem_otwarty`,
@@ -44,7 +47,9 @@ Gotowe profile:
   podpinanie programów, kontrola `--autotest`, pliki, instalacja. Profil samej wiedzy (`szukaj_wiedzy`), wiedza przepisana
   z [sterowanie.md](sterowanie.md), [porty.md](porty.md), [siec.md](siec.md) i README na krótkie sekcje; test
   `AmadeuszWiedzaTests` pilnuje, żeby opisywała każdy przełącznik, trasę bramy i port z kodu;
-- [profile/formatowanie](../profile/formatowanie): same zasady tabel i wykresów (bez narzędzi), domyślnie w każdym profilu.
+- [profile/formatowanie](../profile/formatowanie): same zasady tabel i wykresów (bez narzędzi), domyślnie w każdym profilu (tak samo `czytanie`).
+
+Krok po kroku, jak dodać nową umiejętność, pokazuje przycisk „Jak dodać nowe umiejętności” w Ustawienia → Umiejętności (instrukcja HTML otwiera się w przeglądarce).
 
 | Plik | Obowiązkowy | Co zawiera |
 |---|---|---|
@@ -100,6 +105,7 @@ Zakładka Code pozwala zaznaczyć kilka profili naraz, a gospodarz w kodzie łą
 | narzędzia | suma; przy tej samej nazwie wygrywa pierwszy profil (`pliki` przy `komputer` okno pomija) |
 | `wiedza\` | jeden indeks `szukaj_wiedzy`, źródło z przedrostkiem profilu (`cde/stan_danych.md`) |
 | `chmura` | część wspólna — dostawca musi być dozwolony we **wszystkich** |
+| `modele` | suma w kolejności pierwszego wystąpienia, bez powtórzeń (wielkość liter bez znaczenia) |
 | `internet` | zgoda tylko, gdy pozwalają **wszystkie**; w oknie przełącznik jest nadrzędny (patrz niżej) |
 | `sql_reguly`, `sql_zabronione`, `sprawdzaj_liczby` | suma (obowiązują przy narzędziach SQL) |
 | `zakonczenie` | wspólne, gdy wszystkie mają takie samo; inaczej `mieszane` |
@@ -128,8 +134,14 @@ przeliczony początek rozmowy, więc ten sam początek liczy się szybko. Koszt 
   "sql_reguly": [{ "jesli": "v_my_hours", "wymaga": "{{ja}}", "komunikat": "…" }],
   "sql_zabronione": ["timesheet.entry", "people."],
   "chmura": ["anthropic", "openai", "google"]     // dostawcy w chmurze dozwoleni w profilu; bez pola = tylko modele lokalne
+  "modele": ["qwen3.5:9b"]                        // preferowane modele lokalne od najlepszego (nazwy z Ollamy)
 }
 ```
+
+**`modele`** — preferowane modele lokalne tej umiejętności, od najlepszego (`ProfileSettings.Models`; nazwy z Ollamy, np.
+`qwen3.5:9b` — pasuje też `qwen3.5:9b-q4_K_M`). Gospodarz używa ich, gdy użytkownik wybierze model „domyślny”, a komputer,
+który liczy, nie ma własnego modelu domyślnego. Przy kilku umiejętnościach naraz lista jest sumą w kolejności pierwszego
+wystąpienia. Każda umiejętność w repozytorium ma na razie `"modele": ["qwen3.5:9b"]` (pilnuje tego test).
 
 **`chmura`** — zasada biura dla modeli w chmurze (Ustawienia → Modele w chmurze w oknie LokalneAI):
 

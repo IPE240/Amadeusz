@@ -151,11 +151,55 @@ public sealed class AppSettings
     /// <summary>Ostatnio wpisany adres innego komputera (zostaje także po powrocie na „ten komputer”).</summary>
     public string? RemoteAddress { get; set; }
 
-    /// <summary>Komputery dla podagentów zakładki Code (Ustawienia → Gdzie liczyć → Komputery dla podagentów), bez tego komputera.</summary>
+    /// <summary>
+    /// Inne komputery z listy Ustawienia → Gdzie liczyć (bez tego komputera). Zaznaczone liczą zamiast zajętego komputera głównego
+    /// i dla podagentów zakładki Code. Komputer główny to <see cref="ComputeOn"/>.
+    /// </summary>
     public List<AgentMachineSetting> AgentMachines { get; set; } = [];
 
-    /// <summary>Podagenci mogą liczyć także na tym komputerze (jego karcie), niezależnie od „Gdzie liczyć”.</summary>
+    /// <summary>
+    /// „Ten komputer” zaznaczony na liście Gdzie liczyć: jego karta liczy dla podagentów i zamiast zajętego komputera głównego
+    /// (gdy głównym jest ten komputer — liczy zawsze).
+    /// </summary>
     public bool AgentsUseThisComputer { get; set; } = true;
+
+    /// <summary>
+    /// Nazwa modelu „domyślny” w ustawieniach i zapytaniach (jak <c>GatewayModels.DefaultAlias</c> bramy): liczy model domyślny
+    /// komputera, który liczy, ze stałym kontekstem tego komputera.
+    /// </summary>
+    public const string DefaultModelAlias = "domyslny";
+
+    /// <summary>
+    /// Model domyślny tego komputera (Ustawienia → Udostępnianie): nim brama liczy zapytania z modelem „domyślny” — własne i innych
+    /// komputerów. Null = dobierany z listy modeli umiejętności (<c>modele</c> w <c>profil.json</c>).
+    /// </summary>
+    public string? PreferredModel { get; set; }
+
+    /// <summary>Modele, które ten komputer liczy innym komputerom (nazwy z Ollamy); pusta = wszystkie.</summary>
+    public List<string> AllowedModels { get; set; } = [];
+
+    /// <summary>
+    /// Ile zapytań naraz liczy Ollama tego komputera (gniazda, <c>OLLAMA_NUM_PARALLEL</c>): 1–4, a 0 = dobór po pamięci karty
+    /// (<see cref="SlotsFor"/>). Każde gniazdo ma własny kontekst w pamięci karty (model jest wczytany raz).
+    /// </summary>
+    public int GatewaySlots { get; set; }
+
+    /// <summary>
+    /// Gniazda dobrane do pamięci karty (decyzja użytkownika z 2026-11-26): poniżej 12 GB — 1, od 12 GB — 2, od 24 GB — 4.
+    /// Pomiar na RTX 4060 8 GB z qwen3.5:9b: drugie gniazdo dokłada 0,3–0,6 GB i spycha więcej modelu na procesor.
+    /// </summary>
+    public static int SlotsFor(double? vramGb) => vramGb is null or < 11.5 ? 1 : vramGb < 23.5 ? 2 : 4;
+
+    /// <summary>
+    /// Jednorazowe przełączenie wybranego modelu na „domyślny” po aktualizacji (decyzja użytkownika z 2026-11-26) już zrobione.
+    /// Potem każdy może wrócić do własnego modelu.
+    /// </summary>
+    public bool DefaultModelMigrated { get; set; }
+
+    /// <summary>
+    /// Modele dla „domyślnego”, gdy umiejętności żadnych nie podają (zakładka Czat) — dopisywane też na końcu ich listy.
+    /// </summary>
+    public static readonly IReadOnlyList<string> FallbackModels = ["qwen3.5:9b"];
 
     /// <summary>Zakładka Code: pokazuj wpisy „Krok N” (co model zwrócił w każdym kroku). Przełącznik nad rozmową i w Ustawieniach → Czat.</summary>
     public bool ShowSteps { get; set; }
@@ -169,8 +213,36 @@ public sealed class AppSettings
     /// <summary>Pozwalaj na przeliczanie zapytań z innych komputerów tej samej podsieci.</summary>
     public bool ShareOnLan { get; set; }
 
+    /// <summary>
+    /// Adresy sieci lokalnej (np. <c>10.0.0.20/24</c>), przy których włączono udostępnianie. Po starcie z innymi adresami
+    /// program wyłącza udostępnianie — trzeba je świadomie włączyć ponownie.
+    /// </summary>
+    public List<string>? ShareOnLanAddresses { get; set; }
+
+    /// <summary>
+    /// Zapamiętane odciski SHA-256 certyfikatów bram innych komputerów (<c>host:port</c> → odcisk), zapisywane przy pierwszym
+    /// połączeniu. Inny odcisk = połączenie przerwane, dopóki użytkownik nie zaufa nowemu. Słownik nie jest zmieniany w miejscu,
+    /// tylko podmieniany (czytają go wątki w tle).
+    /// </summary>
+    public Dictionary<string, string> GatewayPins { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Największy kontekst dla zapytań z innych komputerów.</summary>
     public int MaxContextForOthers { get; set; } = 16384;
+
+    /// <summary>Raz dziennie sprawdzaj nowe wersje Ollamy na GitHubie i pokaż okienko (Ustawienia → Czat).</summary>
+    public bool OllamaUpdateCheck { get; set; } = true;
+
+    /// <summary>Kiedy ostatnio sprawdzono wersje Ollamy (null = nigdy).</summary>
+    public DateTimeOffset? OllamaUpdateCheckedAt { get; set; }
+
+    /// <summary>Wersja Ollamy, o której użytkownik kliknął „Nie przypominaj o tej wersji”.</summary>
+    public string? OllamaSkippedVersion { get; set; }
+
+    /// <summary>
+    /// Wersja Ollamy, z którą Amadeusz działa sprawdzony na tym komputerze (null = <see cref="OllamaReleases.TestedVersion"/>).
+    /// Inna zainstalowana wersja (Ollama aktualizuje się też sama) = okienko „sprawdź Amadeusza”.
+    /// </summary>
+    public string? OllamaApprovedVersion { get; set; }
 
     /// <summary>Dostawca wybranego modelu (<c>anthropic</c>, <c>openai</c>, <c>google</c>); null = model z Ollamy.</summary>
     public string? ModelProvider { get; set; }
@@ -272,11 +344,20 @@ public sealed class AppSettings
         FavoriteModels = (FavoriteModels ?? []).Where(f => !string.IsNullOrWhiteSpace(f)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         OpenSections = OpenSections?.Where(s => !string.IsNullOrWhiteSpace(s)).Distinct(StringComparer.Ordinal).ToList();
         ComputeOn = string.IsNullOrWhiteSpace(ComputeOn) ? null : ComputeOn.Trim();
+        ShareOnLanAddresses = ShareOnLanAddresses?.Where(a => !string.IsNullOrWhiteSpace(a)).Select(a => a.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        GatewayPins = new Dictionary<string, string>(
+            (GatewayPins ?? []).Where(p => !string.IsNullOrWhiteSpace(p.Key) && !string.IsNullOrWhiteSpace(p.Value))
+                .GroupBy(p => p.Key.Trim().ToLowerInvariant())
+                .Select(g => new KeyValuePair<string, string>(g.Key, g.First().Value.Trim().ToUpperInvariant())),
+            StringComparer.OrdinalIgnoreCase);
         AgentMachines = (AgentMachines ?? [])
             .Where(m => m is not null && !string.IsNullOrWhiteSpace(m.Address))
             .GroupBy(m => m.Address.Trim(), StringComparer.OrdinalIgnoreCase)
-            .Select(g => new AgentMachineSetting { Address = g.Key, Name = string.IsNullOrWhiteSpace(g.First().Name) ? null : g.First().Name!.Trim() })
+            .Select(g => new AgentMachineSetting { Address = g.Key, Name = string.IsNullOrWhiteSpace(g.First().Name) ? null : g.First().Name!.Trim(), Enabled = g.First().Enabled })
             .ToList();
+        PreferredModel = string.IsNullOrWhiteSpace(PreferredModel) ? null : PreferredModel.Trim();
+        AllowedModels = (AllowedModels ?? []).Where(m => !string.IsNullOrWhiteSpace(m)).Select(m => m.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        GatewaySlots = Math.Clamp(GatewaySlots, 0, 4);
         AddedDefaultSkills = (AddedDefaultSkills ?? []).Where(s => !string.IsNullOrWhiteSpace(s)).Distinct(StringComparer.Ordinal).ToList();
         HarnessProfiles = HarnessProfiles?.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p.Trim()).Distinct(StringComparer.Ordinal).ToList();
         CodeGroups = (CodeGroups ?? [])
@@ -331,17 +412,20 @@ public sealed class WorkProfileSetting
     /// </summary>
     public static List<WorkProfileSetting> Defaults() =>
     [
-        new() { Name = "Konstruktor", Skills = ["tekla", "mkk", "pliki", "formatowanie"] },
+        new() { Name = "Konstruktor", Skills = ["tekla", "mkk", "pliki", "formatowanie", "czytanie"] },
         // Zestaw Check Structures (repozytorium CS): pięć najczęściej pytanych umiejętności; cs_rysunki, cs_robot i rfem dokłada się ręcznie,
         // bo każda rola powiększa polecenie systemowe (patrz profile\cs_program\README.md).
-        new() { Name = "Check Structures", Skills = ["cs_program", "cs_ifc", "cs_konstrukcja", "cs_polaczenia", "cs_statyka", "formatowanie"] },
-        new() { Name = "Biuro", Skills = ["office", "tlumaczenie", "pliki", "formatowanie"] },
-        new() { Name = "Baza CDE", Skills = ["cde", "formatowanie"] },
-        new() { Name = "Komputer", Skills = ["komputer", "formatowanie"] },
+        new() { Name = "Check Structures", Skills = ["cs_program", "cs_ifc", "cs_konstrukcja", "cs_polaczenia", "cs_statyka", "formatowanie", "czytanie"] },
+        new() { Name = "Biuro", Skills = ["office", "tlumaczenie", "pliki", "formatowanie", "czytanie"] },
+        new() { Name = "Baza CDE", Skills = ["cde", "formatowanie", "czytanie"] },
+        new() { Name = "Komputer", Skills = ["komputer", "formatowanie", "czytanie"] },
     ];
 
-    /// <summary>Umiejętności domyślnie we wszystkich profilach (dopisywane raz także do profili zapisanych wcześniej).</summary>
-    public static IReadOnlyList<string> AlwaysOn { get; } = ["formatowanie"];
+    /// <summary>
+    /// Umiejętności domyślnie we wszystkich profilach (dopisywane raz także do profili zapisanych wcześniej): formatowanie odpowiedzi
+    /// i czytanie plików (Word, PDF, obrazy → Markdown; decyzja użytkownika z 2026-11-26 — „na dzień dobry narzędzia do czytania PDF”).
+    /// </summary>
+    public static IReadOnlyList<string> AlwaysOn { get; } = ["formatowanie", "czytanie"];
 }
 
 /// <summary>Model w chmurze dodany w Ustawieniach.</summary>

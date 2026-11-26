@@ -12,7 +12,7 @@ namespace LokalneAI.App;
 public sealed record PostgresAccess(string ConnectionString, string PersonId, string Description);
 
 /// <summary>
-/// Ustawienia → „Poświadczenia”: prosta lista wpisów (PostgreSQL, FTP, SMB) w Menedżerze poświadczeń Windows
+/// Ustawienia → „Poświadczenia”: prosta lista wpisów (PostgreSQL, FTP, SMB, Amadeusz na innym komputerze) w Menedżerze poświadczeń Windows
 /// (<see cref="CredentialVault"/>). Program nie trzyma ich nigdzie indziej. Profil asystenta wskazuje wpis nazwą
 /// (<c>poswiadczenie</c> w <c>profil.json</c>) i dopiero wtedy pokazuje się w zakładce Code.
 /// </summary>
@@ -44,6 +44,7 @@ public sealed class CredentialsViewModel : ObservableObject
         new(CredentialKind.Postgres, "PostgreSQL"),
         new(CredentialKind.Ftp, "FTP"),
         new(CredentialKind.Smb, "SMB"),
+        new(CredentialKind.Gateway, "Amadeusz"),
     ];
 
     public string Status { get => _status; private set => SetProperty(ref _status, value); }
@@ -109,7 +110,8 @@ public sealed class CredentialsViewModel : ObservableObject
         Rows.Clear();
         try
         {
-            foreach (var credential in _vault.List())
+            // Hasło gości TEGO komputera ma własne pole w Ustawieniach → Udostępnianie.
+            foreach (var credential in _vault.List().Where(c => c.Kind != CredentialKind.GatewayGuest))
             {
                 Rows.Add(new CredentialRow(this, credential));
             }
@@ -162,11 +164,54 @@ public sealed class CredentialsViewModel : ObservableObject
         }
 
         OnPropertyChanged(nameof(Summary));
+        RemoteGateways.Invalidate();
         Changed?.Invoke(this, EventArgs.Empty);
         if (row.Kind == CredentialKind.Postgres)
         {
             _ = TestAsync(row); // od razu widać, czy dane są dobre (połączenie tylko do odczytu)
         }
+        else if (row.Kind == CredentialKind.Gateway)
+        {
+            _ = TestGatewayAsync(row); // czy tamten komputer przyjmuje to hasło
+        }
+    }
+
+    /// <summary>Sprawdza hasło gościa u innego komputera (szyfrowane połączenie z jego bramą, <c>GET /api/version</c>).</summary>
+    internal async Task TestGatewayAsync(CredentialRow row)
+    {
+        string url;
+        try
+        {
+            url = LokalneAI.Gateway.GatewayServer.NormalizeUrl(row.Address);
+        }
+        catch (ArgumentException e)
+        {
+            row.SetState(e.Message, error: true);
+            return;
+        }
+
+        row.SetState("sprawdzam…", error: false);
+        var probe = await LokalneAI.Gateway.GatewayServer.ProbeAsync(url, TimeSpan.FromSeconds(5), RemoteGateways.Trust, checkPassword: true);
+        if (probe.Info is null || probe.PasswordRejected)
+        {
+            row.SetState(probe.PasswordRejected ? "hasło odrzucone" : "brak połączenia", error: true);
+            SetStatus(row.Name + ": " + probe.Error, error: true);
+            return;
+        }
+
+        RemoteGateways.Remember(new Uri(url).Host, probe.Info.Computer);
+        if (!probe.Info.Sharing)
+        {
+            row.SetState("nie udostępnia", error: true);
+            SetStatus(probe.Info.Computer + " ma Amadeusza, ale nie udostępnia teraz modelu innym (przełącznik w jego Ustawieniach).", error: true);
+            return;
+        }
+
+        row.SetState("hasło przyjęte", error: false);
+        SetStatus(probe.Info.Computer + ": hasło gościa przyjęte, połączenie szyfrowane"
+            + (probe.FirstContact && probe.Fingerprint is { Length: >= 16 } fingerprint
+                ? " (pierwsze połączenie — zapamiętany odcisk certyfikatu " + LokalneAI.Gateway.GatewayCertificate.Describe(fingerprint[..16]) + "…)."
+                : "."), error: false);
     }
 
     /// <summary>Kasuje wiersz (×): zapisany wpis znika z Menedżera poświadczeń po potwierdzeniu.</summary>
@@ -195,6 +240,7 @@ public sealed class CredentialsViewModel : ObservableObject
 
         Rows.Remove(row);
         OnPropertyChanged(nameof(Summary));
+        RemoteGateways.Invalidate();
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
@@ -509,7 +555,13 @@ public sealed class CredentialRow : ObservableObject
     /// <summary>Pola tylko dla PostgreSQL (nazwa bazy, person_id) — w innych wierszach ukryte, ale miejsce zostaje (kolumny równo).</summary>
     public Visibility PostgresOnly => Kind == CredentialKind.Postgres ? Visibility.Visible : Visibility.Hidden;
 
-    public string AddressHint => Kind == CredentialKind.Smb ? @"\serwer\udział" : Kind == CredentialKind.Ftp ? "serwer:21" : "serwer:5432";
+    public string AddressHint => Kind switch
+    {
+        CredentialKind.Smb => @"\serwer\udział",
+        CredentialKind.Ftp => "serwer:21",
+        CredentialKind.Gateway => "komputer z Amadeuszem, np. PC-ODS12 albo 10.0.0.50; hasło = jego hasło dla gości, user można zostawić pusty",
+        _ => "serwer:5432",
+    };
 
     /// <summary>Krótki stan na końcu wiersza: „zapisane”, czego brakuje, błąd.</summary>
     public string State { get => _state; private set => SetProperty(ref _state, value); }
@@ -553,7 +605,7 @@ public sealed class CredentialRow : ObservableObject
             missing.Add("nazwa bazy");
         }
 
-        if (string.IsNullOrWhiteSpace(User))
+        if (string.IsNullOrWhiteSpace(User) && Kind != CredentialKind.Gateway)
         {
             missing.Add("user");
         }

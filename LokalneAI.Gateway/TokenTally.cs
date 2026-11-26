@@ -132,6 +132,8 @@ internal sealed class ResponseTail
     private static readonly Regex PromptCount = new("\"(?:prompt_eval_count|prompt_tokens)\"\\s*:\\s*(\\d+)", RegexOptions.CultureInvariant);
     private static readonly Regex OutputCount = new("\"(?:eval_count|completion_tokens)\"\\s*:\\s*(\\d+)", RegexOptions.CultureInvariant);
 
+    private static readonly Regex OutputDuration = new("\"eval_duration\"\\s*:\\s*(\\d+)", RegexOptions.CultureInvariant);
+
     private readonly byte[] _buffer = new byte[Size];
     private int _length;
 
@@ -160,6 +162,17 @@ internal sealed class ResponseTail
     {
         var text = Encoding.UTF8.GetString(_buffer, 0, _length);
         return (Last(PromptCount, text), Last(OutputCount, text));
+    }
+
+    /// <summary>Szybkość pisania z końca odpowiedzi Ollamy (<c>eval_count</c> / <c>eval_duration</c>); null przy krótkiej odpowiedzi albo innym API.</summary>
+    public double? ReadSpeed()
+    {
+        var text = Encoding.UTF8.GetString(_buffer, 0, _length);
+        var tokens = Last(OutputCount, text);
+        var matches = OutputDuration.Matches(text);
+        return tokens >= 16 && matches.Count > 0 && long.TryParse(matches[^1].Groups[1].Value, out var nanoseconds) && nanoseconds > 0
+            ? tokens / (nanoseconds / 1e9)
+            : null;
     }
 
     private static int Last(Regex regex, string text)

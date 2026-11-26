@@ -26,6 +26,7 @@ public sealed class SkillsViewModel : ObservableObject
         SkillsRoot = skillsRoot;
         SyncAllCommand = new RelayCommand(SyncAllAsync, () => !_busy);
         OpenRootCommand = new RelayCommand(() => OpenFolder(SkillsRoot));
+        HowToCommand = new RelayCommand(OpenHowTo);
         Reload();
     }
 
@@ -37,6 +38,38 @@ public sealed class SkillsViewModel : ObservableObject
     public RelayCommand SyncAllCommand { get; }
 
     public RelayCommand OpenRootCommand { get; }
+
+    /// <summary>„Jak dodać nowe umiejętności”: instrukcja w przeglądarce (<see cref="WriteHowTo"/>).</summary>
+    public RelayCommand HowToCommand { get; }
+
+    /// <summary>
+    /// Zapisuje instrukcję dodawania umiejętności (zasób programu) do <c>%LOCALAPPDATA%\LokalneAI\pomoc\</c> ze ścieżką folderu
+    /// umiejętności tego komputera i zwraca ścieżkę pliku.
+    /// </summary>
+    public static string WriteHowTo(string skillsRoot)
+    {
+        using var stream = typeof(SkillsViewModel).Assembly.GetManifestResourceStream("LokalneAI.App.JakDodacUmiejetnosc.html")
+            ?? throw new InvalidOperationException("W programie brakuje instrukcji (zasób JakDodacUmiejetnosc.html).");
+        using var reader = new StreamReader(stream, System.Text.Encoding.UTF8);
+        var html = reader.ReadToEnd().Replace("{{FOLDER}}", System.Net.WebUtility.HtmlEncode(skillsRoot), StringComparison.Ordinal);
+        var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LokalneAI", "pomoc");
+        Directory.CreateDirectory(folder);
+        var path = Path.Combine(folder, "jak-dodac-umiejetnosc.html");
+        File.WriteAllText(path, html, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+        return path;
+    }
+
+    private void OpenHowTo()
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(WriteHowTo(SkillsRoot)) { UseShellExecute = true });
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            Status = "Nie otworzyłem instrukcji: " + e.Message;
+        }
+    }
 
     /// <summary>Do nagłówka sekcji: „8 umiejętności”.</summary>
     public string Summary => Rows.Count == 1 ? "1 umiejętność" : Rows.Count + " umiejętności";

@@ -2,6 +2,7 @@
   "nazwa": "komputer",
   "opis": "Polecenia na komputerze: PowerShell, uruchamianie programów, czytanie i wyszukiwanie plików, foldery — tylko w dozwolonych folderach. Zmiany zatwierdza użytkownik.",
   "chmura": ["anthropic", "openai", "google"],
+  "modele": ["qwen3.5:9b"],
   "internet": true,
   "zakonczenie": "mieszane",
   "narzedzia_wbudowane": ["szukaj_wiedzy"],

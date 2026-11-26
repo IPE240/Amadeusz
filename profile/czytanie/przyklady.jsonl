@@ -1,0 +1,6 @@
+{"uzytkownik": "przeczytaj opis_techniczny.pdf i powiedz, jaka jest klasa stali", "wywolania": [{"narzedzie": "czytaj_dokument", "argumenty": {"sciezka": "opis_techniczny.pdf"}}]}
+{"uzytkownik": "co jest w notatka.docx?", "wywolania": [{"narzedzie": "czytaj_dokument", "argumenty": {"sciezka": "notatka.docx"}}]}
+{"uzytkownik": "czytaj dalej", "stan": "ostatnio czytaj_dokument raport.pdf, część 1 z 3", "wywolania": [{"narzedzie": "czytaj_dokument", "argumenty": {"sciezka": "raport.pdf", "czesc": 2}}]}
+{"uzytkownik": "zrób z protokol.jpg plik md", "wywolania": [{"narzedzie": "dokument_do_md", "argumenty": {"sciezka": "protokol.jpg"}}]}
+{"uzytkownik": "przygotuj do AI wszystkie PDF-y z folderu umowy", "wywolania": [{"narzedzie": "dokument_do_md", "argumenty": {"sciezka": "umowy", "wzorzec": "*.pdf"}}]}
+{"uzytkownik": "przeczytaj ten dokument", "wywolania": [], "pytanie": "Który plik mam przeczytać? Podaj nazwę albo ścieżkę."}

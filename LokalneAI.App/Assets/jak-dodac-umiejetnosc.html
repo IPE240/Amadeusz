@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Amadeusz — jak dodać nową umiejętność</title>
+<style>
+  :root { --ink: #1f2933; --muted: #5f6b7a; --navy: #1e3a5f; --blue: #2f6fb3; --line: #d9e1ea; --soft: #f3f6fa; --warn: #8a5a00; --warnbg: #fff6e0; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.55 "Segoe UI", Arial, sans-serif; color: var(--ink); background: #fff; }
+  header { background: var(--navy); color: #fff; padding: 22px 32px; }
+  header h1 { margin: 0; font-size: 24px; font-weight: 600; }
+  header p { margin: 6px 0 0; color: #c9d6e6; }
+  main { max-width: 860px; margin: 0 auto; padding: 8px 32px 48px; }
+  h2 { color: var(--navy); font-size: 20px; margin: 32px 0 8px; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+  h3 { font-size: 16px; margin: 20px 0 6px; }
+  code { font-family: Consolas, "Cascadia Mono", monospace; font-size: 14px; background: var(--soft); padding: 1px 5px; border-radius: 4px; }
+  pre { font-family: Consolas, "Cascadia Mono", monospace; font-size: 14px; background: var(--soft); border: 1px solid var(--line);
+        border-radius: 6px; padding: 12px 14px; overflow-x: auto; line-height: 1.45; }
+  ol > li, ul > li { margin: 4px 0; }
+  table { border-collapse: collapse; width: 100%; margin: 8px 0; font-size: 15px; }
+  th, td { text-align: left; vertical-align: top; padding: 7px 10px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; font-size: 14px; }
+  .path { display: inline-block; font-family: Consolas, monospace; background: var(--soft); border: 1px solid var(--line); border-radius: 4px; padding: 2px 8px; }
+  .note { background: var(--warnbg); border-left: 4px solid #e0a800; padding: 10px 14px; border-radius: 4px; color: var(--warn); }
+  .tip { background: var(--soft); border-left: 4px solid var(--blue); padding: 10px 14px; border-radius: 4px; }
+  .muted { color: var(--muted); }
+  nav ul { columns: 2; padding-left: 18px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Jak dodać nową umiejętność</h1>
+  <p>Instrukcja Amadeusza dla użytkowników biura</p>
+</header>
+<main>
+
+<h2>Co to jest umiejętność</h2>
+<p>Umiejętność to <b>zwykły folder z plikami tekstowymi</b>. Mówi modelowi, kim ma być (zasady), co wie (notatki)
+i — jeśli trzeba — jakie polecenia może wydawać programowi. Nazwa folderu to nazwa umiejętności na liście
+w Ustawieniach i w zakładce Code.</p>
+<p>Umiejętności tego komputera leżą tutaj:<br><span class="path">{{FOLDER}}</span><br>
+<span class="muted">Ten sam folder otwiera przycisk „Otwórz folder umiejętności” w Ustawieniach → Umiejętności.</span></p>
+
+<table>
+  <tr><th>Rodzaj</th><th>Przykład</th><th>Kto może zrobić</th></tr>
+  <tr><td><b>Sama wiedza</b> — model odpowiada na pytania z Twoich notatek, niczego nie wykonuje</td>
+      <td>normy spawalnicze, zasady biura, słownik, instrukcja programu</td><td>każdy, wystarczy Notatnik</td></tr>
+  <tr><td><b>Z poleceniami programu</b> — model wydaje polecenia, np. „wstaw słup”</td>
+      <td>Tekla, RFEM, Office</td><td>programista: program musi umieć te polecenia wykonać</td></tr>
+</table>
+<p>Poniżej krok po kroku jest umiejętność <b>samej wiedzy</b>. O poleceniach programu — na końcu strony.</p>
+
+<nav>
+  <ul>
+    <li><a href="#kroki">Krok po kroku</a></li>
+    <li><a href="#pliki">Co wpisać do plików</a></li>
+    <li><a href="#wiedza">Jak pisać notatki</a></li>
+    <li><a href="#zrodla">Dokumentacja z repozytorium albo dysku</a></li>
+    <li><a href="#wspolne">Własna czy dla całego biura</a></li>
+    <li><a href="#polecenia">Umiejętność z poleceniami programu</a></li>
+  </ul>
+</nav>
+
+<h2 id="kroki">Krok po kroku</h2>
+<ol>
+  <li>W Amadeuszu: <b>Ustawienia → Umiejętności → „Otwórz folder umiejętności”</b>.</li>
+  <li>Utwórz nowy folder. Nazwa <b>małymi literami, bez polskich znaków i spacji</b>, np. <code>spawanie</code>
+      albo <code>zasady_biura</code>.</li>
+  <li>W tym folderze utwórz trzy pliki (Notatnik → Zapisz jako → kodowanie <b>UTF-8</b>):
+      <code>profil.json</code>, <code>system.md</code> i <code>narzedzia.json</code>. Co do nich wpisać — niżej.</li>
+  <li>Utwórz podfolder <code>wiedza</code> i włóż do niego notatki: pliki <code>.md</code> albo <code>.txt</code>.</li>
+  <li><b>Zamknij Amadeusza i uruchom go ponownie</b> (zamknięcie także z ikony w zasobniku). Nowa umiejętność pojawi się
+      w Ustawieniach → Umiejętności i na liście „Umiejętności” w zakładce Code.</li>
+  <li>W zakładce Code zaznacz ją i zadaj pytanie, na które odpowiedź jest w Twoich notatkach. Jeśli chcesz ją mieć
+      zawsze pod ręką, dopisz ją do profilu: <b>Ustawienia → Profile</b>.</li>
+</ol>
+<div class="tip">Najszybciej: skopiuj folder istniejącej umiejętności samej wiedzy, np. <code>tlumaczenie</code>, pod nową nazwą,
+zmień <code>profil.json</code> i <code>system.md</code>, a w <code>wiedza</code> podmień notatki na swoje.</div>
+
+<h2 id="pliki">Co wpisać do plików</h2>
+
+<h3>profil.json — nazwa i ustawienia</h3>
+<pre>{
+  "nazwa": "spawanie",
+  "opis": "Odpowiada na pytania o spoiny i normy spawalnicze z notatek biura. Nie wykonuje poleceń.",
+  "modele": ["qwen3.5:9b"],
+  "zakonczenie": "model",
+  "narzedzia_wbudowane": ["szukaj_wiedzy"],
+  "max_krokow": 6,
+  "max_wywolan_w_kroku": 2
+}</pre>
+<table>
+  <tr><th>Pole</th><th>Co znaczy</th></tr>
+  <tr><td><code>nazwa</code></td><td>taka sama jak nazwa folderu</td></tr>
+  <tr><td><code>opis</code></td><td>jedno–dwa zdania: o czym jest umiejętność. Widać go na liście, a Amadeusz po nim podpowiada, którą umiejętność włączyć</td></tr>
+  <tr><td><code>modele</code></td><td>modele, którymi umiejętność działa najlepiej, od najlepszego. Na razie w biurze: <code>qwen3.5:9b</code></td></tr>
+  <tr><td><code>zakonczenie</code></td><td><code>"model"</code> — model sam pisze odpowiedź (dla umiejętności samej wiedzy zawsze tak)</td></tr>
+  <tr><td><code>narzedzia_wbudowane</code></td><td><code>szukaj_wiedzy</code> — przeszukiwanie notatek z folderu <code>wiedza</code>; można dodać <code>kalkulator</code></td></tr>
+  <tr><td><code>max_krokow</code>, <code>max_wywolan_w_kroku</code></td><td>ile razy model może szukać, zanim odpowie; 6 i 2 wystarczą</td></tr>
+</table>
+<p class="muted">Bez pól <code>chmura</code> i <code>internet</code> umiejętność działa tylko na modelach w biurze i bez internetu.
+Te pola dopisuje się świadomie — w razie wątpliwości zapytaj.</p>
+
+<h3>system.md — rola i zasady</h3>
+<p>Krótko, do ok. 400 słów; to trafia do każdego pytania. Przykład:</p>
+<pre>Jesteś asystentem biura do spawania konstrukcji stalowych. Odpowiadasz po polsku, krótko i konkretnie.
+
+ZASADY
+1. Odpowiadasz na podstawie wiedzy z szukaj_wiedzy. Zanim odpowiesz, poszukaj.
+2. Gdy w wiedzy nie ma odpowiedzi, powiedz to wprost. Nie zgaduj liczb ani numerów norm.
+3. Przy liczbach podawaj jednostki i źródło (nazwa notatki).</pre>
+
+<h3>narzedzia.json — polecenia programu</h3>
+<p>Umiejętność samej wiedzy nie ma poleceń, ale plik musi istnieć:</p>
+<pre>{"narzedzia": []}</pre>
+
+<h3>Pliki dodatkowe (nieobowiązkowe)</h3>
+<table>
+  <tr><th>Plik</th><th>Do czego</th></tr>
+  <tr><td><code>karta.md</code></td><td>krótka ściąga (pojęcia, jednostki, pułapki) dołączana do <b>każdego</b> pytania. Krótko — zabiera miejsce modelowi</td></tr>
+  <tr><td><code>wiedza\*.txt</code> jako słownik</td><td>pary terminów, po jednej w wierszu, np. <code>expansion joint – kompensator</code>.
+      Amadeusz sam znajduje te terminy w pytaniu i podpowiada modelowi odpowiednik</td></tr>
+  <tr><td><code>wiedza\CZYTAJ.md</code></td><td>opis folderu dla ludzi; model go nie widzi</td></tr>
+</table>
+
+<h2 id="wiedza">Jak pisać notatki, żeby model je znalazł</h2>
+<p>Model nie czyta całego folderu. Na każde pytanie wyszukuje kilka najlepiej pasujących fragmentów
+(sekcji) i tylko je dostaje. Dlatego:</p>
+<ul>
+  <li><b>Jedna sekcja = jedno zagadnienie</b>, pod nagłówkiem <code>#</code> albo <code>##</code>, do ok. <b>900 znaków</b>.</li>
+  <li><b>W nagłówku słowa, których ludzie używają w pytaniach</b>, także w kilku formach: „Spoina pachwinowa — grubość, a, minimalna grubość spoiny”.</li>
+  <li><b>Konkret:</b> liczby z jednostkami, nazwy jak w programie albo normie, przykładowe pytania.</li>
+  <li>Bez tabel na całą stronę — długą tabelę podziel na kilka sekcji.</li>
+</ul>
+<pre># Spoina pachwinowa: minimalna grubość a, grubość spoiny
+
+Minimalna grubość spoiny pachwinowej a = 3 mm. Przy blachach grubszych niż 30 mm …
+Przykładowe pytania: „jaka najmniejsza spoina pachwinowa?”, „minimalne a spoiny”.</pre>
+
+<h2 id="zrodla">Dokumentacja z repozytorium albo ze wspólnego dysku</h2>
+<p>Nie trzeba kopiować dokumentacji ręcznie:</p>
+<ul>
+  <li><b>Z repozytorium</b> (GitHub itp.): Ustawienia → Umiejętności → przy umiejętności <b>„Źródła wiedzy…”</b> → adres
+      repozytorium i wzorce plików, np. <code>README.md; docs/**/*.md</code>. Pliki same się odświeżają co 6 godzin albo
+      przyciskiem „Aktualizuj”. Potrzebny jest git z dostępem do repozytorium.</li>
+  <li><b>Wspólny plik biura na dysku</b> (np. słownik dla wszystkich): to samo okno → „Pliki i foldery na dysku”.
+      Ścieżka zostaje tylko w ustawieniach tego komputera.</li>
+</ul>
+
+<h2 id="wspolne">Własna umiejętność czy dla całego biura</h2>
+<ul>
+  <li><b>Folder, który utworzysz, jest tylko na tym komputerze.</b> To Twoja umiejętność — możesz ją zmieniać, jak chcesz.
+      Aktualizacja Amadeusza jej nie usuwa.</li>
+  <li><b>Umiejętności wspólne</b> (te, które przyszły z instalatorem) są takie same na wszystkich komputerach biura,
+      bo na nich działa obsługa programów.</li>
+</ul>
+<div class="note"><b>Nie zmieniaj plików umiejętności wspólnych</b> (np. <code>tekla</code>, <code>office</code>) —
+następna aktualizacja Amadeusza nadpisze Twoje zmiany. Jeśli chcesz coś w nich poprawić albo dodać swoją umiejętność dla
+całego biura, przekaż folder osobie, która prowadzi Amadeusza: trafi do repozytorium i do następnego instalatora.
+Własne notatki we wspólnej umiejętności można dokładać do jej folderu <code>wiedza</code> pod <b>własną nazwą pliku</b>
+— te zostają.</div>
+
+<h2 id="polecenia">Umiejętność z poleceniami programu</h2>
+<p>Żeby model mógł coś <b>zrobić</b> w programie (wstawić słup, otworzyć plik, zmienić profil), program musi umieć
+wykonać jego polecenie — to wymaga kodu. Plik <code>narzedzia.json</code> opisuje wtedy polecenia i ich parametry,
+a <code>przyklady.jsonl</code> pokazuje modelowi wzorcowe użycia.</p>
+<p>To zadanie dla programisty. Szablon takiej umiejętności jest w repozytorium Amadeusza w folderze
+<code>szablony\profil</code>, a pełny opis formatu w <code>docs\profile.md</code>. Zgłoś, co program ma umieć —
+z przykładami zdań, jakimi będziesz o to prosić.</p>
+
+<h2>Gdy coś nie działa</h2>
+<table>
+  <tr><th>Objaw</th><th>Co sprawdzić</th></tr>
+  <tr><td>Umiejętności nie ma na liście</td><td>Czy w folderze jest <code>profil.json</code>? Czy Amadeusz był uruchomiony ponownie (także zamknięty z zasobnika)?</td></tr>
+  <tr><td>Błąd przy zaznaczeniu umiejętności</td><td>Czy są <code>system.md</code> i <code>narzedzia.json</code>? Czy JSON jest poprawny
+      (cudzysłowy proste <code>"</code>, przecinki między polami, bez przecinka po ostatnim)?</td></tr>
+  <tr><td>Polskie litery wyglądają jak „Ä…”</td><td>Plik zapisany nie w UTF-8 — w Notatniku „Zapisz jako” → kodowanie UTF-8.</td></tr>
+  <tr><td>Model mówi, że nie wie, a odpowiedź jest w notatkach</td><td>Dopisz do nagłówka sekcji słowa z pytania; podziel za długie sekcje.</td></tr>
+</table>
+
+<p class="muted">Możesz też zapytać samego Amadeusza: w zakładce Code zaznacz umiejętność <code>amadeusz</code> i napisz „jak dodać nową umiejętność”.</p>
+</main>
+</body>
+</html>

@@ -22,17 +22,17 @@ do modelu przez bramę, podpięcie programu, umiejętność bez klikania, odczyt
 | `LokalneAI.Harness.Wpf` | panel rozmowy `HarnessPanel` (net48 i net10.0-windows): wpisy „Krok N” (`ShowModelSteps`), kafelki podagentów nad polem polecenia (`AgentTile`, „Przerwij”) i wpis `Agent` z przebiegiem jako drzewo (`PanelEntry.Children`); wklejony obrazek do modelu (`ImagesForModel`, miniatury nad polem, `ClipboardImages`) |
 | `LokalneAI.Harness.Postgres` | SQL tylko do odczytu dla profilu `cde` (Npgsql 8) |
 | `LokalneAI.Harness.Office` | Word, Excel, Outlook i PowerPoint dla profilu `office` przez COM zainstalowanego Microsoft 365 (późne wiązanie, bez paczek Interop; `OfficeExecutor`, `OfficeOptions`) |
-| `LokalneAI.Harness.Ocr` | OCR skryptem (Tesseract 5, dane tessdata_fast pobierane do `%LOCALAPPDATA%\LokalneAI\tessdata`) i PDF (PDFium przez Docnet.Core: tekst i render stron; PDFsharp 6.1 MIT: scalanie, wycinanie, obrót) dla umiejętności `ocr` i poleceń `pdf_*` w `office`; `OcrExecutor`, `OcrEngine`, `OcrOptions`, `PdfTools`, `OcrLanguages` |
+| `LokalneAI.Harness.Ocr` | OCR skryptem (Tesseract 5, dane tessdata_fast pobierane do `%LOCALAPPDATA%\LokalneAI\tessdata`) i PDF (PDFium przez Docnet.Core: tekst i render stron; PDFsharp 6.1 MIT: scalanie, wycinanie, obrót) dla umiejętności `ocr`, `czytanie` (Word, PDF i obrazy → Markdown bez AI: `DocumentConverter`, narzędzia `czytaj_dokument`, `dokument_do_md`) i poleceń `pdf_*` w `office`; `OcrExecutor`, `OcrEngine`, `OcrOptions`, `PdfTools`, `OcrLanguages` |
 | `LokalneAI.Harness.Rfem` | czytnik plików RFEM 5 (.rf5) bez programu Dlubal dla umiejętności `rfem`: kontener ZIP/OLE (`Rf5Archive`, własny `CompoundFile`), tabele modelu z inżynierii wstecznej (`Rf5Parser`: węzły, linie, pręty, przekroje, materiały, PO/KO/KW), siatka (`Rf5Mesh`), siły w prętach z plików solvera (`Rf5Results`), `RfemExecutor`; otwarty RFEM 5 przez RF-COM (`Com\RfemCom.cs` — interfejsy vtable wygenerowane z biblioteki typów v5.7, `RfemComSession`, `RfemLive`: polecenia `rfem_otwarty*`, `rfem_wskaz`) |
 | `LokalneAI.Harness.Tests` | testy xUnit, uruchamiane na net10.0 i net48 |
-| `LokalneAI.App` | okno `LokalneAI.exe`: zakładki Czat, Code (asystent z uprawnieniami), Whiteboard (`WhiteboardView`: tablica, `CaptureWindow`, sesja przez `HarnessView.CreateBoardSession`) i Ustawienia (gdzie liczyć z listą komputerów dla podagentów, modele w chmurze, udostępnianie, kolejka); lista modeli z ulubionymi; wygląd jak TransmittalMaster (`Theme.xaml`: te same klucze kolorów i stylów, własny pasek tytułu z kartami); gospodarz podagentów `SubAgentHost` (komputer z listy, model do karty przez `ModelChooser` z `LokalneAI.Core`), lista komputerów `AgentMachinesViewModel` |
-| `LokalneAI.Gateway` | brama okna (Kestrel, net10.0): kolejka zapytań, liczenie na innym komputerze, udostępnianie w podsieci ([docs/siec.md](docs/siec.md)) |
+| `LokalneAI.App` | okno `LokalneAI.exe`: zakładki Czat, Code (asystent z uprawnieniami), Whiteboard (`WhiteboardView`: tablica, `CaptureWindow`, sesja przez `HarnessView.CreateBoardSession`) i Ustawienia (Gdzie liczyć — jedna lista komputerów z polem „licz” i kółkiem „główny”, `AgentMachinesViewModel`, przełączenie głównego przez `NetworkViewModel.SetMainAsync`, zapasowe dla bramy `NetworkViewModel.SpareTargets`; modele w chmurze; udostępnianie z „Kontekstem tego komputera”, „Gniazdami” (`SlotsChoice`, zmienna `OLLAMA_NUM_PARALLEL`), „Modelem domyślnym” i dozwolonymi modelami; kolejka); lista modeli z pozycją „domyślny” (`MainViewModel.DefaultModelItem`) i ulubionymi; wygląd jak TransmittalMaster (`Theme.xaml`: te same klucze kolorów i stylów, własny pasek tytułu z kartami); gospodarz podagentów `SubAgentHost` (zaznaczony komputer z listy, model do karty przez `ModelChooser` z `LokalneAI.Core`) |
+| `LokalneAI.Gateway` | brama okna (Kestrel, net10.0): kolejka zapytań, liczenie na innych komputerach z wyborem wolnego zamiast zajętego głównego (`ComputeRouter.Pick`), model „domyślny” (`GatewayModels`: `domyslny`, nagłówek `X-LokalneAI-Modele`), udostępnianie w podsieci ([docs/siec.md](docs/siec.md)) |
 | `LokalneAI.Core`, `LokalneAI.Core.Tests` | klient Ollamy okna i testy (także bramy: `GatewayTests`) |
 | `LokalneAI.Eval` | testy profili z prawdziwym modelem, rozmiar promptu, aktualizacja i przeszukiwanie wiedzy |
 | `LokalneAI.Przyklad.WinForms` | najprostsze osadzenie (WinForms, .NET Framework 4.8) |
-| `profile\<nazwa>` | profile asystenta: `tekla`, `cde`, `pliki`, `komputer`, `mkk` (sama wiedza: programy Marka Kowolika i Robot, RFEM, IDEA, IFC z repozytorium MKK), `office` (dokumenty Word, Excel, Outlook, PowerPoint i PDF), `tlumaczenie` (sama wiedza: tłumaczenie tekstów biura na angielski ze słownikiem konstrukcyjnym), `ocr` (tekst ze skanów, zdjęć i PDF-ów bez warstwy tekstowej), `rfem` (modele RFEM 5 z pliku .rf5 bez Dlubala albo z otwartego RFEM 5 przez RF-COM: pręty, przekroje, długości, kombinacje, siły, reakcje, wskazanie kliknięciem), `tablice` (sama wiedza: tablice Żyburtowicza, połączenia DAST, SZS C5 — dane z OCR w `wiedza\dane\*.json`, `.md` generowane), zestaw `cs_program`, `cs_ifc`, `cs_konstrukcja`, `cs_polaczenia`, `cs_statyka`, `cs_rysunki`, `cs_robot` (sama wiedza z repozytorium CS-cheak_structures, podział w `profile\cs_program\README.md`; dokumentacja RFEM z CS w `rfem`), `whiteboard` (tylko zakładka Whiteboard, ukryta w Code przez `ProfilesFolder.Hidden`: rysowanie na warstwie Amadeusza), `amadeusz` (sam Amadeusz: wiedza o oknie, portach, bramie, podpinaniu, `--autotest`, ustawieniach — przepisana z `docs\`; polecenia do odczytu stanu, ustawień, umiejętności i dzienników oraz `wybierz_umiejetnosci` — wykonawca `SelfExecutor` w `LokalneAI.App\HarnessView.Amadeusz.cs`; tylko modele lokalne i Claude) ([docs/profile.md](docs/profile.md)) |
+| `profile\<nazwa>` | profile asystenta: `tekla`, `cde`, `pliki`, `komputer`, `mkk` (sama wiedza: programy Marka Kowolika i Robot, RFEM, IDEA, IFC z repozytorium MKK), `office` (dokumenty Word, Excel, Outlook, PowerPoint i PDF), `tlumaczenie` (sama wiedza: tłumaczenie tekstów biura na angielski ze słownikiem konstrukcyjnym), `ocr` (tekst ze skanów, zdjęć i PDF-ów bez warstwy tekstowej), `czytanie` (Word, PDF i obrazy jako Markdown bez AI, domyślnie w każdym profilu razem z `formatowanie`), `rfem` (modele RFEM 5 z pliku .rf5 bez Dlubala albo z otwartego RFEM 5 przez RF-COM: pręty, przekroje, długości, kombinacje, siły, reakcje, wskazanie kliknięciem), `tablice` (sama wiedza: tablice Żyburtowicza, połączenia DAST, SZS C5 — dane z OCR w `wiedza\dane\*.json`, `.md` generowane), zestaw `cs_program`, `cs_ifc`, `cs_konstrukcja`, `cs_polaczenia`, `cs_statyka`, `cs_rysunki`, `cs_robot` (sama wiedza z repozytorium CS-cheak_structures, podział w `profile\cs_program\README.md`; dokumentacja RFEM z CS w `rfem`), `whiteboard` (tylko zakładka Whiteboard, ukryta w Code przez `ProfilesFolder.Hidden`: rysowanie na warstwie Amadeusza), `amadeusz` (sam Amadeusz: wiedza o oknie, portach, bramie, podpinaniu, `--autotest`, ustawieniach — przepisana z `docs\`; polecenia do odczytu stanu, ustawień, umiejętności i dzienników oraz `wybierz_umiejetnosci` — wykonawca `SelfExecutor` w `LokalneAI.App\HarnessView.Amadeusz.cs`; tylko modele lokalne i Claude) ([docs/profile.md](docs/profile.md)) |
 | `szablony\` | szablon profilu i plików dla repozytoriów programów biura |
-| `narzedzia\` | budowanie instalatora, porównanie modeli, `sprawdz_przyklady` (kompilacja przykładów z dokumentacji) |
+| `narzedzia\` | budowanie instalatora, porównanie modeli, `sprawdz_przyklady` (kompilacja przykładów z dokumentacji), `kopia_ollamy.ps1` (instalator działającej Ollamy do podmiany na serwerze biura; adres serwera w `kopia_ollamy.local.json`, skrypt niczego nie kopiuje na serwer) |
 | `instalator\` | skrypty instalacji u użytkownika |
 | `docs\` | dokumentacja; spis niżej |
 
@@ -69,7 +69,21 @@ dotnet run --project narzedzia\sprawdz_przyklady -f net10.0-windows   # przykła
    sprawdzaniem argumentów i pytaniem o zgodę przy zmianach (`IConfirmingExecutor`, `ConfirmMutation`).
 9. **Brama nie otwiera niczego więcej niż liczenie.** Lista dozwolonych ścieżek jest w `GatewayServer.Routes`.
    Pobieranie, usuwanie i tworzenie modeli zostają zablokowane. Ollama słucha tylko na `127.0.0.1`. Zapytania spoza
-   podsieci i z przeglądarek (nagłówek `Origin`) są odrzucane.
+   podsieci i z przeglądarek (nagłówek `Origin`) są odrzucane. Inne komputery (decyzja użytkownika z 2026-11-20) wchodzą
+   tylko przez HTTPS (`GatewayCertificate`, klient przypina odcisk — `GatewayTrust`), tylko z hasłem gościa
+   (`GatewayOptions.GuestPassword`, bez niego brama nie udostępnia; 5 złych = 10 min przerwy) i tylko na adresach kart
+   sieci lokalnej bez VPN (`LanAccess.SharingNetworks`); zmiana adresu sieciowego wyłącza udostępnianie
+   (`SharingStopped`, w oknie także po starcie — `shareOnLanAddresses`). Hasło gościa nie idzie dalej z bramy-gospodarza.
+   Decyzje z 2026-11-26: `/lokalneai/info` bez hasła (i odpowiedź UDP) to tylko nazwa, wersja, port, udostępnianie,
+   szyfrowanie, odcisk, karta z pamięcią i temperaturą, gniazda, kolejka (z sekundami liczenia) i kontekst; `model_domyslny`,
+   `modele`, `wczytane` i `tokeny_na_s` tylko na 127.0.0.1 albo z dobrym hasłem gościa (inaczej każdy w sieci widzi, kto
+   i kiedy używa AI); hasło przy opisie: nagłówek `X-LokalneAI-Gosc` 1/0, złe liczy się do przerwy. Nazwy pól JSON
+   najwyższego poziomu bez wielkich liter i znaków spoza ASCII, każde pole raz (także w `options`) — inaczej 400
+   (`GatewayServer.ParseBody`; Ollama dopasowuje pola bez względu na wielkość liter i bierze ostatnie powtórzenie, więc
+   limity dawały się obejść). Gość bez `num_ctx` dostaje kontekst komputera; przy liście dozwolonych modeli widzi i liczy
+   tylko je (nazwa dokładna; `/api/tags`, `/api/ps`, `/v1/models` filtrowane, `/api/show` innego modelu — 403). Hasło
+   zapisane pod nazwą komputera idzie pod inny adres tylko przy tym samym przypiętym certyfikacie obu adresów, a komputer,
+   który odrzucił hasło, router pomija przez 5 minut.
 10. **Nie otwieraj portów w sieci podczas prób.** Testy i kontrola bez klikania używają `LoopbackCountsAsLan` /
     `--udostepnij`, bo port tylko na `127.0.0.1` nie wywołuje okna zapory Windows. Nie uruchamiaj
     `FirewallSetup.SetupAsync` (zmienia zaporę, wymaga administratora) bez prośby użytkownika.
@@ -121,6 +135,17 @@ Zasady: [docs/zasady-opisow-dla-ai.md](docs/zasady-opisow-dla-ai.md). W tym repo
 ## Pułapki
 
 - **Ollama i kontekst:** obcina po cichu prompt dłuższy niż `ContextLength`. Profil `tekla` potrzebuje 16384.
+- **Wersja Ollamy:** Ollama dla Windows aktualizuje się sama (2026-11-24: 0.40.16 → 0.40.18 bez pytania). Amadeusz
+  jest sprawdzony z `OllamaReleases.TestedVersion`; okno raz dziennie porównuje zainstalowaną wersję z nią i z GitHubem
+  i pokazuje okienko „zaktualizuj Ollamę i sprawdź Amadeusza”. Po sprawdzeniu Amadeusza z nową Ollamą podnieś
+  `TestedVersion`. Kopia działającego instalatora: `narzedzia\kopia_ollamy.ps1` (serwer biura, nie repozytorium).
+- **HTTPS do innych bram (`GatewayTrust`):** `SocketsHttpHandler.SslOptions.RemoteCertificateValidationCallback` nie dostaje
+  zapytania (nadawca to `SslStream`), więc `GatewayTrust.CreateHandler` ma osobny `SocketsHttpHandler` na każdy adres
+  (`host:port`) — inaczej nie wiadomo, z czyim odciskiem porównać. Nagłówki HTTP przyjmują tylko ASCII: hasło idzie
+  zakodowane w `X-LokalneAI-Haslo` (`Authorization: Bearer` z polskimi literami rzuca wyjątek po stronie klienta).
+  Certyfikat z `CertificateRequest.CreateSelfSigned` ma klucz ulotny, którego SChannel nie użyje — przechodzi przez PKCS#12
+  (`GatewayCertificate`). W próbach z `LoopbackCountsAsLan` port dla „innych komputerów” to osobny HTTPS na 127.0.0.1
+  (`GatewayServer.LanUrl`, `--port` + 1).
 - **Licznik tokenów:** `prompt_eval_count` w Ollamie liczy cały prompt, także część z pamięci podręcznej (sprawdzone na Ollamie 0.40:
   ten sam prompt drugi raz — ta sama liczba, czas czytania z 3,8 s na 0,06 s). Dlatego przyrost tokenów między wywołaniami
   (`ModelCallMetrics.AddedTokens`) to różnica pełnych promptów. Ollama nie ma `/api/tokenize` (404); tokeny samych zasad liczy
@@ -140,7 +165,7 @@ Zasady: [docs/zasady-opisow-dla-ai.md](docs/zasady-opisow-dla-ai.md). W tym repo
   `HarnessSession.RepairEscapes` to naprawia; nie usuwaj tego.
 - **OCR i PDF (`LokalneAI.Harness.Ocr`):** Tesseract i PDFium to natywne dll (`x64\tesseract50.dll`, `leptonica`, `runtimes\win-x64\native\pdfium.dll`)
   kopiowane przez paczki do folderu programu; dane języków (`*.traineddata`) nie leżą w repozytorium — `OcrLanguages` pobiera je
-  z tessdata_fast przy pierwszym użyciu albo przyciskiem w Ustawieniach → OCR. PDFium renderuje z przezroczystym tłem:
+  z tessdata_fast przy pierwszym użyciu albo przyciskiem w Ustawieniach → OCR i czytanie plików. PDFium renderuje z przezroczystym tłem:
   `PngWriter` składa alfę na biel (inaczej czarny tekst znika). `PDFsharp` zostaje na **6.1.1** — 6.5 sprawdza licencję
   (`PdfSharpLicenseException`). PDFium nie jest wielowątkowy (`PdfTools` ma blokadę). W programie jednoplikowym (`Amadeusz.exe`, `PublishSingleFile`)
   Tesseract nie znajduje swoich dll sam (`Assembly.Location` jest puste → `TargetInvocationException`): `NativeLibraries.Prepare`
@@ -173,6 +198,24 @@ Zasady: [docs/zasady-opisow-dla-ai.md](docs/zasady-opisow-dla-ai.md). W tym repo
   nie `taskkill`, bo widoczna instancja może być użytkownika. Testy nie ruszają Outlooka (szkic otworzyłby okno w poczcie).
 - **Sprzęt:** RTX 4060 8 GB mieści Bielika 11B tylko w 60–73% przy kontekście 16k. Odpowiedź trwa kilka do
   kilkudziesięciu sekund.
+- **Gniazda Ollamy i pamięć podręczna promptu** (pomiar 2026-11-26: RTX 4060 8 GB, Ollama 0.40.18, `qwen3.5:9b-q4_K_M`,
+  osobna Ollama na 127.0.0.1): (a) jedno gniazdo, prompty A, B, A, B po 2212 tokenów — drugie A i drugie B czytane
+  w 0,06 s zamiast 1,2 s. Ollama zachowuje stan bezczynnego gniazda („idle slots will be saved to prompt cache”), więc
+  pytający na zmianę **nie** tracą pamięci podręcznej (wcześniejsze założenie, że cudze zapytanie ją nadpisuje, było błędne).
+  (b) Pamięć: 1 gniazdo/8k — 5,95 GB (88% na karcie), 2/8k — 6,25 GB (84%), 1/16k — 6,23 GB (84%), 2/16k — 6,84 GB (76%).
+  Gniazdo dokłada tylko pamięć kontekstu (model jest wczytany raz), ale na 8 GB drugie gniazdo spycha więcej modelu na
+  procesor — stąd `AppSettings.SlotsFor`: 1 gniazdo poniżej 12 GB, 2 od 12 GB, 4 od 24 GB. Kart od 12 GB nie mierzono.
+  Zmiana `num_ctx` przeładowuje model, dlatego model „domyślny” liczy zawsze ze stałym kontekstem komputera, który liczy.
+- **Wybór komputera (`ComputeRouter`):** stan innych bram (`/lokalneai/info` co najwyżej co 2 s, `/api/tags` co 2 min,
+  po nieudanym odczycie listy z innego powodu niż hasło — po 10 s) potrzebuje szczegółów, które brama podaje tylko z hasłem
+  gościa — dlatego `GatewayTrust` dokłada hasło także do opisu bramy (poza adresem, który to hasło już odrzucił). Odrzucone
+  hasło = komputer pominięty na 5 minut (`RejectedLifetime`; `Forget` po `ApplyAsync` i `RecheckTargets` po zapisaniu hasła),
+  ale gdy tak odpada główny i nikt inny nie obsłuży zapytania, `Pick` i tak zwraca głównego. Pamięć dla modelu wpisanego
+  wprost bez `num_ctx` szacuje się z kontekstem 4096 (`AssumedContext`). Kandydaci są w `GatewayServer.Candidates`: główny, „ten komputer”
+  (null, gdy główny jest inny) i zaznaczone z `GatewayOptions.Targets`. Zapytania z `X-LokalneAI-Przekazane: 1` i od gości
+  nie przechodzą przez wybór. Model „domyślny” zamienia brama, która liczy (nie ta, która przekazuje), więc zapasowy liczy
+  swoim modelem domyślnym i swoim kontekstem; w zapytaniu z modelem wprost router porównuje nazwy dokładnie
+  (`GatewayModels.Exact`), a przy modelu domyślnym luźno (`GatewayModels.Same`: `qwen3.5:9b` = `qwen3.5:9b-q4_K_M`).
 - **Kroki i podagenci:** jedno polecenie = pętla w `HarnessSession.RunTurnAsync` (najwyżej `max_krokow`, domyślnie 12;
   2026-11-19 podwojone we wszystkich profilach do prób); każdy krok to osobne `POST /api/chat` z całą rozmową — serwer
   modelu nie ma stanu, dzieli biblioteka. Zlecenia `zlec_podagentowi` z jednego kroku startują równolegle i czekają po pętli
@@ -180,7 +223,8 @@ Zasady: [docs/zasady-opisow-dla-ai.md](docs/zasady-opisow-dla-ai.md). W tym repo
   (podagent nie zleca dalej), bez historii i bez pomiaru zasad. Pytanie podagenta do użytkownika wraca agentowi głównemu
   jako nieudany wynik (`SubAgentRunner`), przerwanie kafelkiem — też, a Stop tury rzuca `OperationCanceledException`.
   „Ten komputer” wśród komputerów podagentów liczy przez bramę okna z nagłówkiem `X-LokalneAI-Przekazane: 1` (brama nie
-  przekazuje dalej, więc liczy własna karta mimo „Gdzie liczyć”); listę modeli bierze z Ollamy tego PC, nie z bramy.
+  przekazuje dalej ani nie wybiera wolnego komputera, więc liczy własna karta, choćby głównym był inny komputer); listę
+  modeli bierze z Ollamy tego PC, nie z bramy.
   Sesję podagenta buduje `HarnessView.BuildSession` przez `Dispatcher.InvokeAsync` (czyta pola okna: foldery, most Tekli).
   Wpisy „Krok N” (`PanelEntryKind.Step`) powstają zawsze, a `ShowModelSteps` tylko je pokazuje; przebieg podagenta to
   `PanelEntry.Children` zapisywane jako `CodeConversationEntry.Children`.
@@ -214,6 +258,20 @@ Zasady: [docs/zasady-opisow-dla-ai.md](docs/zasady-opisow-dla-ai.md). W tym repo
   bezpośrednio (`MainViewModel.FormattingRules`). Sortowanie i odwrócenie kolejności są zrobione już w `Parse` — `Labels` i `Series`
   są w kolejności rysowania, więc „Kopiuj do Excela” też daje posortowane dane.
 
+## Warsztat: centrala i skrzynka pytań
+
+Sposób pracy ustalony z użytkownikiem 2026-11-26 (szczegóły i format: `skrzynka\README.md`):
+
+- **Centrala** to jedna rozmowa Claude (sesja `amadeusz`): pisze program i rozdaje zadania podagentom. Na odpowiedzi nie
+  czeka — pracuje dalej według założenia zapisanego w pytaniu.
+- **Pytania do użytkownika** centrala zapisuje w `skrzynka\pytania\NNN-temat.md`, po jednym pliku (numer rośnie, plików się
+  nie kasuje; stany `otwarte` → `odpowiedziane` → `wdrozone`).
+- **Agent pytań** to druga rozmowa, uruchamiana poleceniem `/pytania` (`.claude\commands\pytania.md`): zadaje otwarte
+  pytania, wpisuje odpowiedzi do tych samych plików i niczego poza skrzynką nie zmienia.
+- Centrala czyta odpowiedzi na początku każdego etapu, wdraża je i oznacza pytanie jako `wdrozone`.
+- **Modele (decyzja użytkownika z 2026-11-26):** analizy bezpieczeństwa i wydajności — Fable; zwykłe zadania — najwyżej
+  Opus; proste zadania — niższe modele.
+
 ## Dokumentacja
 
 | Plik | Dla kogo | O czym |
@@ -226,7 +284,7 @@ Zasady: [docs/zasady-opisow-dla-ai.md](docs/zasady-opisow-dla-ai.md). W tym repo
 | [docs/profile.md](docs/profile.md) | autorzy profili | format plików profilu |
 | [docs/wiedza-dla-modeli.md](docs/wiedza-dla-modeli.md) | wszyscy | gdzie wkładać dokumentację dla lokalnych modeli i jak ją pisać |
 | [docs/zasady-opisow-dla-ai.md](docs/zasady-opisow-dla-ai.md) | programiści | kiedy i co opisywać dla AI |
-| [docs/siec.md](docs/siec.md) | wszyscy | kolejka, liczenie na innym komputerze, udostępnianie w podsieci, bezpieczeństwo |
+| [docs/siec.md](docs/siec.md) | wszyscy | kolejka, lista komputerów „Gdzie liczyć” i wybór wolnego, model „domyślny”, gniazda, udostępnianie w podsieci, bezpieczeństwo |
 | [docs/serwer-modelu.md](docs/serwer-modelu.md) | administrator | Ollama na serwerze w biurze |
 | [docs/badania/funkcje-aplikacji.md](docs/badania/funkcje-aplikacji.md) | wszyscy | co mają inne aplikacje i harnessy, kolejność dalszych prac |
 | [docs/wybor-modelu.md](docs/wybor-modelu.md) | wszyscy | porównanie modeli |

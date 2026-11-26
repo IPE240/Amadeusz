@@ -2,7 +2,7 @@
   "narzedzia": [
     {
       "nazwa": "stan_amadeusza",
-      "opis": "Stan Amadeusza teraz: wersja, model i gdzie liczy, brama (port, udostępnianie w sieci), internet, zaznaczone umiejętności i profil, uprawnienia zakładki Code, dozwolone foldery i folder bieżący, komputery dla podagentów, modele na liście. Tylko odczyt.",
+      "opis": "Stan Amadeusza teraz: wersja, model i gdzie liczy, brama (port, udostępnianie w sieci), internet, zaznaczone umiejętności i profil, uprawnienia zakładki Code, dozwolone foldery i folder bieżący, komputery zaznaczone w „Gdzie liczyć”, modele na liście. Tylko odczyt.",
       "zmienia_model": false,
       "parametry": {
         "type": "object",

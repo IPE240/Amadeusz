@@ -9,7 +9,8 @@ Osadzanie biblioteki w programie .NET: [biblioteki-dla-agentow.md](biblioteki-dl
 1. **Amadeusz to cztery części:** okno `LokalneAI.exe` (skrót „Amadeusz”), **brama HTTP** w oknie
    (`http://127.0.0.1:11435`), **Ollama** z modelami (`http://127.0.0.1:11434`) i **umiejętności** w folderze `profile\`.
 2. **Brama mówi API Ollamy i API zgodnym z OpenAI.** Każdy program, który umie rozmawiać z Ollamą, zadziała z Amadeuszem
-   po zmianie portu z 11434 na 11435. Zyskuje kolejkę, liczenie na innym komputerze („Gdzie liczyć”) i liczniki tokenów.
+   po zmianie portu z 11434 na 11435. Zyskuje kolejkę, liczenie na innych komputerach („Gdzie liczyć”), model „domyślny”
+   i liczniki tokenów.
 3. **Okna nie da się klikać przez API.** Zakładki Czat i Code obsługuje człowiek. Agent steruje Amadeuszem na cztery
    sposoby: zapytaniami HTTP do bramy, uruchomieniem kontrolnym `--autotest`, biblioteką .NET i plikami umiejętności.
 4. **Jedna kopia programu na użytkownika.** Drugie uruchomienie pokazuje okno działającej kopii i się kończy.
@@ -31,7 +32,7 @@ i sekrety, także za zgodą użytkownika: [bezpieczenstwo.md](bezpieczenstwo.md)
 | włączanie udostępniania, „Otwórz port w zaporze…”, `FirewallSetup` | zmienia zaporę i otwiera port w sieci — tylko na prośbę użytkownika; do prób `--udostepnij` |
 | płatne zapytania do modeli w chmurze | tylko za zgodą użytkownika |
 | skanowanie dysku `A:` (dane budowy) i zapis do folderu `exchange` mostu Tekli | dane budowy i skrypt na otwartym modelu Tekli |
-| wysyłanie na cudzy komputer pytań o dane osobowe (godziny z CDE) | treść idzie po sieci biura otwartym HTTP |
+| wysyłanie na cudzy komputer pytań o dane osobowe (godziny z CDE) | połączenie jest szyfrowane, ale komputer, który liczy, widzi treść zapytania |
 
 ## Czy Amadeusz działa
 
@@ -39,20 +40,34 @@ i sekrety, także za zgodą użytkownika: [bezpieczenstwo.md](bezpieczenstwo.md)
 Invoke-RestMethod http://127.0.0.1:11435/lokalneai/info
 ```
 
-Odpowiedź (prawdziwa, z jednego komputera):
+Odpowiedź na `127.0.0.1` (przykład z jednego komputera):
 
 ```json
-{"program":"LokalneAI","komputer":"PC-ODS12","wersja":"0.1.0","port":11435,"udostepnia":true,
- "karta":"NVIDIA GeForce RTX 4060 (8 GB)","temperatura":37,"liczy":0,"czeka":0,"maks_kontekst":16384}
+{"program":"LokalneAI","komputer":"PC-ODS12","wersja":"0.9.0","port":11435,"udostepnia":true,
+ "karta":"NVIDIA GeForce RTX 4060 (8 GB)","temperatura":37,"liczy":1,"czeka":0,"maks_kontekst":16384,
+ "szyfrowanie":true,"odcisk":"3F2A9C01…","haslo":true,"pamiec_karty_gb":8,"tokeny_na_s":41.5,"gniazda":1,
+ "liczy_od_s":12,"model_domyslny":"qwen3.5:9b","modele":null,"wczytane":["qwen3.5:9b-q4_K_M"]}
 ```
 
 | Pole | Znaczenie |
 |---|---|
 | `komputer` | nazwa Windows tego PC |
 | `udostepnia` | czy przyjmuje zapytania innych komputerów |
-| `karta`, `temperatura` | karta graficzna i jej temperatura w °C (brak = nie da się odczytać) |
-| `liczy`, `czeka` | ile zapytań teraz liczy, ile czeka w kolejce |
-| `maks_kontekst` | największy `num_ctx`, jaki przyjmie od innych komputerów |
+| `karta`, `temperatura`, `pamiec_karty_gb` | karta graficzna, jej temperatura w °C (brak = nie da się odczytać) i pamięć karty w GB (z opisu karty) |
+| `liczy`, `czeka`, `liczy_od_s` | ile zapytań teraz liczy, ile czeka w kolejce, od ilu sekund liczy najstarsze z liczonych (0 = nic nie liczy) |
+| `gniazda` | ile zapytań naraz liczy Ollama tego komputera (Ustawienia → Udostępnianie → Gniazda; brama starszej wersji = 1) |
+| `maks_kontekst` | „Kontekst tego komputera”: największy `num_ctx`, jaki przyjmie od innych komputerów, i stały kontekst modelu „domyślny” |
+| `szyfrowanie`, `odcisk`, `haslo` | inne komputery łączą się przez HTTPS; odcisk SHA-256 certyfikatu bramy (do porównania przy pierwszym połączeniu); wpuszcza tylko z hasłem gościa |
+| `model_domyslny` | „Model domyślny” tego komputera, którym liczy zapytania z modelem `domyslny`; `null` = dobiera z listy pytającego |
+| `modele` | modele, które wolno liczyć innym komputerom; `null` = wszystkie |
+| `wczytane` | modele teraz w pamięci karty |
+| `tokeny_na_s` | zmierzona szybkość pisania modelu (średnia z ostatnich odpowiedzi); `null` = jeszcze nic nie liczył |
+
+`model_domyslny`, `modele`, `wczytane` i `tokeny_na_s` brama podaje tylko na `127.0.0.1` i innym komputerom z dobrym
+hasłem gościa. Komputer z podsieci bez hasła i odpowiedź na „Szukaj w sieci” (UDP 11436) mają w nich `null` — reszta pól
+jest widoczna bez hasła (decyzja z 2026-11-26). Gdy zapytanie o opis niesie hasło gościa, odpowiedź ma nagłówek
+`X-LokalneAI-Gosc`: `1` = hasło przyjęte, `0` = złe albo przerwa po złych hasłach; złe hasło liczy się do przerwy
+(5 złych w 10 minut).
 
 Brak odpowiedzi znaczy, że program nie działa, port jest inny (Ustawienia → Udostępnianie) albo bramę ma inne okno.
 Sama Ollama: `Invoke-RestMethod http://127.0.0.1:11434/api/version`.
@@ -67,14 +82,40 @@ Uruchomienie: skrót „Amadeusz”, po instalacji `%LOCALAPPDATA%\Programs\Loka
 | Trasa | Rodzaj | Uwagi |
 |---|---|---|
 | `GET /lokalneai/info` | opis bramy | pola wyżej |
-| `GET /api/tags`, `GET /api/ps`, `GET /api/version`, `POST /api/show`, `GET /v1/models` | odczyt | lista modeli komputera, który liczy (przy „Gdzie liczyć” — tamtego) |
-| `POST /api/chat`, `POST /api/generate` | liczenie, API Ollamy | strumień NDJSON albo `"stream": false`; `options.num_ctx`, `keep_alive`, `think`, `format` działają |
+| `GET /api/tags`, `GET /api/ps`, `GET /api/version`, `POST /api/show`, `GET /v1/models` | odczyt | zawsze od komputera głównego z „Gdzie liczyć” (także gdy zapytanie liczy zapasowy); gdy właściciel ograniczył modele dla innych, gość widzi na listach tylko dozwolone, a `/api/show` innego modelu dostaje 403 |
+| `POST /api/chat`, `POST /api/generate` | liczenie, API Ollamy | strumień NDJSON albo `"stream": false`; `options.num_ctx`, `keep_alive`, `think`, `format` działają; model `domyslny` — niżej |
 | `POST /api/embed`, `POST /api/embeddings` | liczenie | wektory do wyszukiwania (RAG) |
 | `POST /v1/chat/completions`, `/v1/completions`, `/v1/embeddings` | liczenie, API OpenAI | SSE przy `"stream": true`; klucz API dowolny, niepusty |
 | każda inna | — | **404**: brama przepuszcza tylko liczenie i odczyt |
 
 Wszystkie zapytania liczące stają w jednej kolejce. Zapytania z tego PC mają pierwszeństwo przed zapytaniami innych
-komputerów. Brama nie zapisuje treści.
+komputerów. Brama nie zapisuje treści. Gdy na liście „Gdzie liczyć” jest kilka zaznaczonych komputerów, zapytanie z tego
+PC może policzyć wolny komputer zamiast głównego zajętego długim zadaniem
+([siec.md](siec.md#który-komputer-liczy-główny-albo-wolny-zapasowy)); kto policzył, mówi nagłówek odpowiedzi
+`X-LokalneAI-Liczyl`. Nazwy pól najwyższego poziomu w zapytaniu liczącym muszą być bez wielkich liter i bez znaków
+spoza ASCII (`model`, `messages`, `options`, `keep_alive`), a każde pole — także w `options` — może wystąpić raz; inaczej
+400 (Ollama dopasowuje pola bez względu na wielkość liter i przy powtórzeniu bierze ostatnie, więc limity bramy dałyby się
+obejść).
+
+### Model `domyslny`
+
+Model `domyslny` (także `domyślny`) znaczy „model domyślny komputera, który liczy”. Brama tamtego komputera wstawia
+jego „Model domyślny” (Ustawienia → Udostępnianie, pole `model_domyslny` w `/lokalneai/info`) i w API Ollamy (`/api/…`)
+ustawia `options.num_ctx` na jego `maks_kontekst` — Ollama nie przeładowuje modelu przy zmianie pytającego. Większy
+`num_ctx` w zapytaniu = 400. Komputer bez modelu domyślnego bierze pierwszy zainstalowany model z nagłówka
+`X-LokalneAI-Modele` (nazwy od najlepszej, rozdzielone przecinkami, zakodowane jak w adresie; `qwen3.5:9b` pasuje też do
+`qwen3.5:9b-q4_K_M` — luźne porównanie jest tylko tu), a bez niego model już wczytany. Model wpisany wprost działa jak
+dotąd: dokładnie ta nazwa z Ollamy (równoważne jest tylko `:latest`), dowolny kontekst do limitu.
+
+```powershell
+$body = @{ model = "domyslny"; stream = $false; think = $false
+    messages = @(@{ role = "user"; content = "Stolica Polski? Jedno słowo." }) } | ConvertTo-Json -Depth 5
+$r = Invoke-WebRequest http://127.0.0.1:11435/api/chat -Method Post -ContentType "application/json; charset=utf-8" `
+    -Headers @{ "X-LokalneAI-Program" = "PowerShell"; "X-LokalneAI-Modele" = "qwen3.5%3A9b" } `
+    -Body ([Text.Encoding]::UTF8.GetBytes($body)) -UseBasicParsing
+$r.Headers["X-LokalneAI-Liczyl"]                      # komputer, który policzył
+(($r.Content | ConvertFrom-Json).model)               # model, który liczył, np. qwen3.5:9b-q4_K_M
+```
 
 ### Nagłówki
 
@@ -82,9 +123,13 @@ komputerów. Brama nie zapisuje treści.
 |---|---|---|
 | `X-LokalneAI-Program: <nazwa>` | Twój program (zalecane) | nazwa w kolejce i w zdarzeniach, np. `Tekla`, `Skrypt raportu`; polskie litery kodowane jak w adresie (`%C5%82`) |
 | `X-LokalneAI-Komputer: <nazwa PC>` | brama przy „Gdzie liczyć”, zakładka Code przy podagentach | nazwa pytającego komputera w kolejce i licznikach tokenów innego PC (bez niego — adres IP) |
-| `X-LokalneAI-Przekazane: 1` | brama przekazująca zapytanie | „licz tutaj, nie przekazuj dalej” — liczy karta tego PC mimo „Gdzie liczyć” |
+| `X-LokalneAI-Przekazane: 1` | brama przekazująca zapytanie, zakładka Code przy podagentach na „Ten komputer” | „licz tutaj, nie przekazuj dalej” — liczy karta tego PC, bez komputera głównego i zapasowych z „Gdzie liczyć” |
+| `X-LokalneAI-Modele: <model>,<model>` | okno (Code: `"modele"` zaznaczonych umiejętności i `qwen3.5:9b`; Czat: `qwen3.5:9b`), Twój program | modele, które pytający woli, od najlepszego (najwyżej 8, zakodowane jak w adresie); brama komputera, który liczy, używa ich tylko dla modelu `domyslny`, gdy nie ma własnego modelu domyślnego; brama przekazująca wysyła je dalej |
+| `X-LokalneAI-Liczyl: <komputer>` | brama, w odpowiedzi | nazwa komputera, który policzył zapytanie (zakodowana jak w adresie) — przy kilku komputerach w „Gdzie liczyć” nie zawsze główny |
+| `X-LokalneAI-Gosc: 1` / `0` | brama innego komputera, w odpowiedzi na `/lokalneai/info` z hasłem gościa | `1` = hasło przyjęte (opis ze szczegółami), `0` = złe albo przerwa po złych hasłach (opis podstawowy) |
 | `Origin` | przeglądarka | **zawsze 403**: strona internetowa nie użyje modelu; brama jest dla programów, nie dla JavaScriptu w przeglądarce |
-| `Authorization` | klient OpenAI | przechodzi dalej bez sprawdzania (brama nie ma haseł) |
+| `X-LokalneAI-Haslo: <hasło>` | brama i zakładka Code przy „Gdzie liczyć” i podagentach | hasło gościa komputera, który liczy (zakodowane jak w adresie); tylko po HTTPS; brama-gospodarz nie przekazuje go dalej |
+| `Authorization` | klient OpenAI | z tego PC (`127.0.0.1`) idzie dalej do Ollamy bez sprawdzania; z innego komputera `Bearer <hasło gościa>` (klucz API = hasło) albo `Basic` (login dowolny) zastępuje `X-LokalneAI-Haslo` i nie idzie dalej |
 
 ### PowerShell (sprawdzone na żywo)
 
@@ -144,11 +189,13 @@ Treść błędu to zawsze JSON `{"error":"…"}` po polsku.
 
 | Kod | Kiedy |
 |---|---|
-| 400 | zapytanie nie jest obiektem JSON; inny komputer chce kontekstu większego niż `maks_kontekst` |
-| 403 | nagłówek `Origin` (przeglądarka); komputer nie udostępnia; pytający spoza podsieci; model `…-cloud` (chmura Ollamy jest wyłączona) |
+| 400 | zapytanie nie jest obiektem JSON; nazwa pola z wielką literą albo znakiem spoza ASCII, pole podwójnie (także w `options`); inny komputer chce kontekstu większego niż `maks_kontekst`; model `domyslny` z `num_ctx` większym niż `maks_kontekst`; komputer, który liczy, nie ma modelu domyślnego ani żadnego modelu z `X-LokalneAI-Modele` (albo jego model domyślny nie jest zainstalowany); inny komputer prosi o model spoza „Modeli, które wolno liczyć innym komputerom” |
+| 401 | inny komputer bez hasła gościa albo ze złym (nagłówek `WWW-Authenticate: Bearer`) |
+| 403 | nagłówek `Origin` (przeglądarka); komputer nie udostępnia albo nie ma hasła dla gości; pytający spoza podsieci; inny komputer zwykłym HTTP zamiast HTTPS; model `…-cloud` (chmura Ollamy jest wyłączona); gość pyta `/api/show` o model spoza dozwolonych |
 | 404 | trasa spoza listy (pobieranie, usuwanie, tworzenie modeli) |
 | 413 | zapytanie większe niż 16 MB |
 | 502 | brak połączenia z Ollamą albo z bramą innego komputera (treść mówi, co sprawdzić) |
+| 429 | 5 złych haseł gościa z jednego adresu w 10 minut — 10 minut przerwy |
 | 503 | kolejka innych komputerów pełna (8 czekających); właściciel odrzucił albo przerwał zapytanie |
 
 ## Podpinanie innych narzędzi
@@ -160,7 +207,7 @@ Treść błędu to zawsze JSON `{"error":"…"}` po polsku.
 | LangChain | `ChatOllama(base_url="http://127.0.0.1:11435", model="…")` |
 | klient OpenAI (SDK, aplikacje z polem „OpenAI-compatible base URL”) | `http://127.0.0.1:11435/v1`, klucz dowolny niepusty (np. `ollama`) |
 | program .NET | `OllamaLlmClient` z `LocalGateway.ChooseUrl()` ([biblioteki-dla-agentow.md](biblioteki-dla-agentow.md)) |
-| inny komputer w biurze | `http://NAZWA-PC:11435`, gdy tamten PC udostępnia (Ustawienia → Udostępnianie) i jest w tej samej podsieci |
+| inny komputer w biurze | najprościej przez bramę tego PC („Gdzie liczyć”) — program dalej łączy się z `http://127.0.0.1:11435`. Wprost: `https://NAZWA-PC:11435` (certyfikat samopodpisany — program musi go przyjąć, najlepiej po odcisku z `/lokalneai/info` porównanym z Ustawieniami tamtego PC) z hasłem gościa w `X-LokalneAI-Haslo` albo jako klucz API (`Authorization: Bearer`); tamten PC musi udostępniać i być w tej samej podsieci |
 
 Czego się nie da:
 
@@ -173,8 +220,9 @@ Czego się nie da:
 - **Wywołania narzędzi przez API OpenAI** przechodzą do Ollamy bez zmian. Czy działają, zależy od modelu, nie od bramy.
 
 Nazwy modeli bierz dokładnie z `GET /api/tags` (np. `qwen3.5:9b-q4_K_M`,
-`SpeakLeash/bielik-11b-v3.0-instruct:Q4_K_M`). Gdy „Gdzie liczyć” wskazuje inny komputer, lista i liczenie są tamtego
-komputera, a nazwa w zapytaniu musi być z jego listy.
+`SpeakLeash/bielik-11b-v3.0-instruct:Q4_K_M`) albo użyj `domyslny`. Lista to modele komputera głównego z „Gdzie liczyć”.
+Zapytanie z nazwą wprost może policzyć zapasowy komputer tylko wtedy, gdy ma dokładnie ten model; inaczej czeka na
+głównego.
 
 ## Kontrola bez klikania (`--autotest`)
 
@@ -201,8 +249,9 @@ Get-Content C:\Temp\amadeusz\harness.json -Encoding UTF8
 | `--rozmowy <folder>` | zapisuj rozmowy Code jak w oknie, w `<folder>\.amadeusz\` |
 | `--polaczenie <plik.json>`, `--ja <person_id>` | baza dla umiejętności `cde` (tylko odczyt) |
 | `--zakladka czat\|code\|whiteboard\|ustawienia\|kolejka` | zakładka na zrzucie; `kolejka` = Ustawienia z rozwiniętą kolejką i licznikami tokenów; `--rozwin` = `ustawienia`; `whiteboard` = kontrola tablicy (niżej) |
-| `--cel <komputer>` | licz na innym komputerze (tylko to uruchomienie) |
-| `--udostepnij` | brama przyjmuje „inne komputery”, ale tylko z `127.0.0.1` (próba bez otwierania portu w sieci) |
+| `--cel <komputer>[,<komputer>…]` | licz na innym komputerze (tylko to uruchomienie; HTTPS, odciski certyfikatów tylko w pamięci). Kilka adresów po przecinku: pierwszy to komputer główny, pozostałe — zapasowe na to uruchomienie (wolny liczy zamiast zajętego głównego). Brama kontroli nie sięga do komputerów z ustawień użytkownika i nie bierze „tego komputera” jako zapasowego |
+| `--udostepnij` | brama przyjmuje „inne komputery”, ale tylko na `127.0.0.1`: HTTPS na porcie `--port` + 1 (przy wolnym porcie — dowolny; próba bez otwierania portu w sieci) |
+| `--haslo <hasło>` | hasło gościa w kontroli, tylko w pamięci: na tej bramie (z `--udostepnij`) i do bram z `--cel` (to samo dla wszystkich); bez niego `--udostepnij` losuje hasło |
 | `--port <n>` | port bramy kontroli |
 | `--ustawienia <plik>`, `--klucze <plik>` | ustawienia i klucze API z innych plików |
 
@@ -263,13 +312,22 @@ Najczęściej potrzebne pola `ustawienia.json`:
 | Pole | Znaczenie |
 |---|---|
 | `ollamaUrl` | adres Ollamy (domyślnie `http://127.0.0.1:11434`) |
-| `model`, `modelProvider` | wybrany model; `modelProvider` pusty = Ollama, inaczej `anthropic` / `openai` / `google` |
+| `model`, `modelProvider` | wybrany model (`domyslny` = model „domyślny”); `modelProvider` pusty = Ollama, inaczej `anthropic` / `openai` / `google` |
+| `defaultModelMigrated` | jednorazowe przełączenie na model „domyślny” po aktualizacji z 2026-11-26 już zrobione |
 | `contextLength` | kontekst czatu |
 | `codeContextLength` | kontekst zakładki Code (lista „Kontekst” nad rozmową): 8192, 16384, 32768 albo 0 = jak w Czacie, ale co najmniej 16384 |
 | `codeSkillSearch` | pole „Szukaj brakujących umiejętności” w zakładce Code (domyślnie `false`) |
-| `computeOn`, `computeOnName` | „Gdzie liczyć”: adres bramy innego komputera; `null` = ten komputer |
-| `shareOnLan`, `gatewayPort`, `maxContextForOthers` | udostępnianie, port bramy, limit kontekstu dla innych |
-| `agentMachines`, `agentsUseThisComputer` | komputery dla podagentów |
+| `computeOn`, `computeOnName` | komputer główny z „Gdzie liczyć”: adres jego bramy i nazwa; `null` = ten komputer |
+| `agentMachines` | inne komputery z listy „Gdzie liczyć”: `address`, `name`, `enabled` (pole „licz”: zapasowy dla głównego i komputer dla podagentów) |
+| `agentsUseThisComputer` | „Ten komputer” zaznaczony na liście (liczy zamiast zajętego głównego i dla podagentów) |
+| `shareOnLan`, `gatewayPort`, `maxContextForOthers` | udostępnianie, port bramy, „Kontekst tego komputera” (limit dla innych i stały kontekst modelu „domyślny”) |
+| `gatewaySlots` | „Gniazda”: 0 = `auto` (1 poniżej 12 GB pamięci karty, 2 od 12 GB, 4 od 24 GB), 1–4 = wprost; program zapisuje `OLLAMA_NUM_PARALLEL` użytkownika |
+| `preferredModel` | „Model domyślny” tego komputera; `null` = z listy umiejętności pytającego |
+| `allowedModels` | „Modele, które wolno liczyć innym komputerom”; pusta lista = wszystkie |
+| `shareOnLanAddresses` | adresy sieci lokalnej przy włączaniu udostępniania; inne po starcie albo w trakcie = udostępnianie wyłączone |
+| `gatewayPins` | odciski certyfikatów bram innych komputerów (`host:port` → SHA-256), zapamiętane przy pierwszym połączeniu |
+| `ollamaUpdateCheck`, `ollamaUpdateCheckedAt` | sprawdzanie nowych wersji Ollamy raz dziennie (GitHub) i czas ostatniego sprawdzenia |
+| `ollamaApprovedVersion`, `ollamaSkippedVersion` | wersja Ollamy, z którą Amadeusz działa sprawdzony (`null` = `OllamaReleases.TestedVersion`); wydanie, o którym nie przypominać |
 | `favoriteModels`, `cloudModels` | ulubione modele, modele w chmurze na liście |
 | `harnessProfiles`, `workProfiles` | zaznaczone umiejętności zakładki Code, profile (zestawy umiejętności) |
 | `showTokens`, `showSteps`, `internetAccess` | przełączniki z okna |
@@ -300,5 +358,6 @@ Sprawdzanie bez okna (`LokalneAI.Eval`, w repozytorium `dotnet build`, potem `Lo
 | 403 „ze stron internetowych” | klient wysyła `Origin` (przeglądarka) — wołaj z programu albo serwera |
 | pusta odpowiedź przez `/v1/chat/completions` | myślenie modelu: `reasoning_effort: "none"` albo większe `max_tokens` |
 | model „zapomina” początek długiego promptu | Ollama obcięła prompt dłuższy niż kontekst; `/api/chat` z `options.num_ctx` |
-| zapytanie długo czeka | Ustawienia → Kolejka: liczy coś innego; zapytania tego PC mają pierwszeństwo |
+| zapytanie długo czeka | Ustawienia → Kolejka: liczy coś innego; zapytania tego PC mają pierwszeństwo; zaznacz w „Gdzie liczyć” zapasowy komputer z tym modelem |
+| zapytanie policzył inny komputer niż główny | główny był zajęty długim zadaniem albo nie obsłuży zapytania; nazwa w nagłówku `X-LokalneAI-Liczyl`, w kolejce stan „na <komputer>” |
 | błędy z innym komputerem | tabela w [siec.md](siec.md#gdy-coś-nie-działa) |
