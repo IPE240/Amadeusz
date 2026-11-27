@@ -632,7 +632,10 @@ public sealed class SubAgentLimitsTests
 
         // Zestaw domyślnego profilu „Komputer” (około 5,5 tys. tokenów) mieści się w kontekście 16 384 z zapasem na zadanie.
         Assert.Null(SubAgentLimits.CheckPrompt(Prompt("komputer", "czytanie", "formatowanie"), 16384));
-        Assert.Null(SubAgentLimits.CheckPrompt(Prompt("cde", "czytanie", "formatowanie"), 16384));
+        // cde po przeglądzie z 2026-11-18 ma ok. 10 tys. tokenów (profile\cde\README.md, „Przegląd 2026-11-18”): więcej
+        // przykładów i reguł dało na modelu 9B ok. 90% trafnych odpowiedzi zamiast 67%. Ceną jest kontekst — z innymi
+        // umiejętnościami cde potrzebuje 32 768 (README, „Kilka umiejętności naraz”).
+        Assert.Null(SubAgentLimits.CheckPrompt(Prompt("cde", "czytanie", "formatowanie"), 32768));
         // Ten sam zestaw w małym kontekście — odmowa; trzy ciężkie umiejętności potrzebują 32 768.
         Assert.NotNull(SubAgentLimits.CheckPrompt(Prompt("komputer", "czytanie", "formatowanie"), 8192));
         Assert.Null(SubAgentLimits.CheckPrompt(Prompt("komputer", "office", "czytanie", "formatowanie"), 32768));

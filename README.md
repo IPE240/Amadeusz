@@ -280,12 +280,15 @@ a z przełącznikiem `-Skrot` tworzy też skrót na pulpicie. Gdy okno jest otwa
   u dostawcy dozwolonego we wszystkich (z `cde` — tylko Claude, z `mkk` — tylko modele lokalne), internet — przełącznik
   u góry jest nadrzędny: wybór umiejętności bez zgody na internet (np. `cde`) sam go wyłącza, a świadomie włączony z powrotem
   działa także z nią. `pliki` przy `komputer` wypadają (`komputer` ma wszystkie
-  ich polecenia). Polecenie systemowe to suma profili (np. `tekla` ~8 tys. tokenów, `cde` ~4 tys.). Kontekst zakładki Code
+  ich polecenia). Polecenie systemowe to suma profili (np. `tekla` ~8 tys. tokenów, `cde` ~10 tys. po przeglądzie
+  z 2026-11-18). Kontekst zakładki Code
   ustawia lista **„Kontekst”** nad rozmową (obok „Uprawnień”): „jak w Czacie” (kontekst z Ustawienia → Czat, ale co najmniej
   16384), 8192, 16384 albo 32768 — zapisuje się w `codeContextLength`; nagłówek pokazuje, z jakim kontekstem naprawdę liczy.
   Gdy liczy inny komputer — najwyżej tyle, ile on przyjmuje (jego Ustawienia → Udostępnianie); z modelem „domyślny” —
-  dokładnie „Kontekst tego komputera” komputera głównego. Przy trzech i więcej profilach
-  ustaw 32768, a mały model gorzej wybiera narzędzie spośród wielu.
+  dokładnie „Kontekst tego komputera” komputera głównego. Przy trzech i więcej profilach albo przy `cde`
+  razem z drugą dużą umiejętnością (np. `tekla`) ustaw 32768, a mały model gorzej wybiera narzędzie spośród wielu.
+  Podagent z `cde` potrzebuje 32768 już razem z `czytanie` i `formatowanie` (zasady podagenta mogą zająć najwyżej 60%
+  kontekstu); cena przeglądu z 2026-11-18 — ok. 90% trafnych odpowiedzi modelu 9B zamiast 67%.
 - Pasek na dole pokazuje komputer główny (albo chmurę dostawcy, w jego kolorze) i stan kolejki. Który komputer naprawdę
   policzył zapytanie, widać w kolejce („na <komputer>”) i w nagłówku odpowiedzi bramy `X-LokalneAI-Liczyl`.
 - Model w chmurze w czacie odpowiada od razu całym tekstem (bez pisania na bieżąco). W zakładce Code pasek pod

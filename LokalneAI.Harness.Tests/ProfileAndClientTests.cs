@@ -38,7 +38,10 @@ public class ProfileFilesTests
         Assert.True(profile.Knowledge.ChunkCount > 0);
         Assert.False(string.IsNullOrWhiteSpace(profile.CardText));
         var system = PromptBuilder.BuildSystem(profile, new SessionOptions());
-        Assert.InRange(Text.EstimateTokens(system), 1000, 7000);
+        // Profil cde po przeglądzie 2026-11-18 (profile\cde\README.md) ma ok. 10 tys. tokenów: więcej przykładów i reguł dało
+        // na modelu 9B ok. 90% trafnych odpowiedzi zamiast 67%. Ceną jest kontekst: cde razem z drugą dużą umiejętnością
+        // (np. tekla) nie mieści się już w 16384 — patrz README, „Kilka umiejętności naraz”.
+        Assert.InRange(Text.EstimateTokens(system), 1000, name == "cde" ? 11000 : 7000);
         var schema = StepSchema.Build(profile.Tools, profile.Settings.MaxCallsPerStep, profile.Settings.Plan);
         Assert.Equal(JsonValueKind.Object, Paths.Json(schema).ValueKind);
     }
