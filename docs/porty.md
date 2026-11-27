@@ -65,4 +65,8 @@ Invoke-RestMethod http://127.0.0.1:11435/lokalneai/info     # opis bramy: komput
 Get-NetFirewallRule -DisplayName 'LokalneAI - brama*' | Select-Object DisplayName, Enabled, Profile
 ```
 
-`LocalAddress` `127.0.0.1` przy 11435 oznacza, że udostępnianie jest wyłączone, a `0.0.0.0` albo `::`, że jest włączone.
+`LocalAddress` `127.0.0.1` przy 11435 oznacza, że udostępnianie jest wyłączone; włączone dodaje wiersze z adresami kart sieci
+lokalnej (np. `10.0.0.12`), nie `0.0.0.0`. Z sieci brama przyjmuje tylko HTTPS (TLS 1.2 i 1.3). Przy **11434** wynik inny
+niż `127.0.0.1` (`0.0.0.0`, `::` albo adres karty) znaczy, że Ollama jest dostępna z sieci bez hasła i szyfrowania:
+Amadeusz sprawdza to (`OLLAMA_HOST` i port na adresach sieci) i nie włączy wtedy udostępniania — ustaw `OLLAMA_HOST`
+na `127.0.0.1` i uruchom Ollamę ponownie.

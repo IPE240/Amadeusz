@@ -86,6 +86,33 @@ public sealed record GatewayOptions
     /// <summary>Największe zapytanie (bajty). Zwykły prompt to kilkadziesiąt kB.</summary>
     public int MaxRequestBytes { get; init; } = 16 * 1024 * 1024;
 
+    /// <summary>
+    /// Najdłuższa odpowiedź (tokeny) dla zapytań z innych komputerów: <c>options.num_predict</c> w <c>/api/chat</c>
+    /// i <c>/api/generate</c>, <c>max_tokens</c> (i <c>max_completion_tokens</c>, gdy jest) w <c>/v1/chat/completions</c>
+    /// i <c>/v1/completions</c>. Brak pola, 0, wartość ujemna („bez końca”) albo większa = ta wartość. 0 = bez limitu.
+    /// </summary>
+    public int MaxPredictForOthers { get; init; } = 4096;
+
+    /// <summary>
+    /// Najdłuższy czas liczenia jednego zapytania z innego komputera (od wyjścia z kolejki). Potem brama przerywa je jak
+    /// „Odrzuć”: 503 z opisem albo zerwane połączenie, gdy odpowiedź już płynęła. <see cref="TimeSpan.Zero"/> = bez limitu.
+    /// </summary>
+    public TimeSpan GuestRequestTimeout { get; init; } = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// Ile połączeń naraz przyjmuje port dla innych komputerów (HTTPS); następne brama zamyka od razu, jeszcze przed
+    /// szyfrowaniem. Port dla programów z tego PC (127.0.0.1) nie ma tego limitu.
+    /// </summary>
+    public int MaxGuestConnections { get; init; } = 64;
+
+    /// <summary>
+    /// Sprawdzenie, czy Ollama tego PC jest dostępna z sieci z pominięciem bramy: zwraca opis problemu albo null. Brama woła je
+    /// przed otwarciem portu dla innych komputerów i przy problemie nie udostępnia (<see cref="GatewayServer.OllamaExposureProblem"/>).
+    /// Null = <see cref="OllamaExposure.CheckAsync(string?, CancellationToken)"/> na prawdziwym środowisku, a z podstawioną Ollamą
+    /// (<see cref="UpstreamHandler"/>) — bez sprawdzania. Testy podstawiają własne.
+    /// </summary>
+    public Func<CancellationToken, Task<string?>>? OllamaExposureCheck { get; init; }
+
     /// <summary>Nazwa tego komputera, którą widzą inni.</summary>
     public string MachineName { get; init; } = Environment.MachineName;
 
@@ -116,7 +143,7 @@ public sealed record GatewayOptions
 
     /// <summary>
     /// Połączenia z bramami innych komputerów (przypięte certyfikaty, hasła gościa) przy liczeniu gdzie indziej. Null = odciski
-    /// tylko w pamięci i bez hasła. Ustawiane raz, przy tworzeniu bramy.
+    /// tylko w pamięci, zapamiętywane przy pierwszym połączeniu, i bez hasła. Ustawiane raz, przy tworzeniu bramy.
     /// </summary>
     public GatewayTrust? Trust { get; init; }
 

@@ -39,17 +39,26 @@
 <p>Umiejętność to <b>zwykły folder z plikami tekstowymi</b>. Mówi modelowi, kim ma być (zasady), co wie (notatki)
 i — jeśli trzeba — jakie polecenia może wydawać programowi. Nazwa folderu to nazwa umiejętności na liście
 w Ustawieniach i w zakładce Code.</p>
-<p>Umiejętności tego komputera leżą tutaj:<br><span class="path">{{FOLDER}}</span><br>
-<span class="muted">Ten sam folder otwiera przycisk „Otwórz folder umiejętności” w Ustawieniach → Umiejętności.</span></p>
+<p><b>Twoje własne umiejętności</b> leżą tutaj:<br><span class="path">{{FOLDER}}</span><br>
+<span class="muted">Ten folder otwiera (i przy pierwszym razie tworzy) przycisk „Otwórz folder umiejętności” w Ustawieniach → Umiejętności.</span></p>
+<p>Umiejętności, które przyszły <b>z instalatorem</b>, leżą obok programu:<br><span class="path">{{INSTALACJA}}</span><br>
+<span class="muted">Ten folder jest tylko do odczytu — nie da się w nim niczego zmienić ani dodać. Na liście w Ustawieniach
+każda umiejętność ma dopisek „z instalatora” albo „własna”.</span></p>
+
+<div class="note"><b>Własne umiejętności bierz tylko od osoby, która prowadzi Amadeusza w biurze.</b> Folder umiejętności
+to zasady, które model wykonuje — umiejętność z internetu, z maila albo „od znajomego” może kazać modelowi robić rzeczy,
+których nie chcesz (np. wynosić treść dokumentów). Nie wklejaj tu folderów z nieznanego źródła i nie kopiuj całych
+repozytoriów: pliki i foldery gita (<code>.git</code>, <code>.gitattributes</code>, <code>.gitmodules</code>…) w folderze
+umiejętności powodują, że Amadeusz jej nie wczyta i pokaże ostrzeżenie.</div>
 
 <table>
   <tr><th>Rodzaj</th><th>Przykład</th><th>Kto może zrobić</th></tr>
   <tr><td><b>Sama wiedza</b> — model odpowiada na pytania z Twoich notatek, niczego nie wykonuje</td>
       <td>normy spawalnicze, zasady biura, słownik, instrukcja programu</td><td>każdy, wystarczy Notatnik</td></tr>
   <tr><td><b>Z poleceniami programu</b> — model wydaje polecenia, np. „wstaw słup”</td>
-      <td>Tekla, RFEM, Office</td><td>programista: program musi umieć te polecenia wykonać</td></tr>
+      <td>Tekla, RFEM, Office</td><td>tylko umiejętności z instalatora: program musi umieć te polecenia wykonać</td></tr>
 </table>
-<p>Poniżej krok po kroku jest umiejętność <b>samej wiedzy</b>. O poleceniach programu — na końcu strony.</p>
+<p>Własna umiejętność to zawsze <b>sama wiedza</b> — krok po kroku poniżej. O poleceniach programu — na końcu strony.</p>
 
 <nav>
   <ul>
@@ -57,14 +66,14 @@ w Ustawieniach i w zakładce Code.</p>
     <li><a href="#pliki">Co wpisać do plików</a></li>
     <li><a href="#wiedza">Jak pisać notatki</a></li>
     <li><a href="#zrodla">Dokumentacja z repozytorium albo dysku</a></li>
-    <li><a href="#wspolne">Własna czy dla całego biura</a></li>
+    <li><a href="#wspolne">Własna czy z instalatora; własne notatki</a></li>
     <li><a href="#polecenia">Umiejętność z poleceniami programu</a></li>
   </ul>
 </nav>
 
 <h2 id="kroki">Krok po kroku</h2>
 <ol>
-  <li>W Amadeuszu: <b>Ustawienia → Umiejętności → „Otwórz folder umiejętności”</b>.</li>
+  <li>W Amadeuszu: <b>Ustawienia → Umiejętności → „Otwórz folder umiejętności”</b> (otworzy się folder Twoich własnych umiejętności).</li>
   <li>Utwórz nowy folder. Nazwa <b>małymi literami, bez polskich znaków i spacji</b>, np. <code>spawanie</code>
       albo <code>zasady_biura</code>.</li>
   <li>W tym folderze utwórz trzy pliki (Notatnik → Zapisz jako → kodowanie <b>UTF-8</b>):
@@ -75,8 +84,10 @@ w Ustawieniach i w zakładce Code.</p>
   <li>W zakładce Code zaznacz ją i zadaj pytanie, na które odpowiedź jest w Twoich notatkach. Jeśli chcesz ją mieć
       zawsze pod ręką, dopisz ją do profilu: <b>Ustawienia → Profile</b>.</li>
 </ol>
-<div class="tip">Najszybciej: skopiuj folder istniejącej umiejętności samej wiedzy, np. <code>tlumaczenie</code>, pod nową nazwą,
-zmień <code>profil.json</code> i <code>system.md</code>, a w <code>wiedza</code> podmień notatki na swoje.</div>
+<div class="tip">Najszybciej: skopiuj folder istniejącej umiejętności samej wiedzy, np. <code>tlumaczenie</code>
+(z folderu umiejętności z instalatora), do folderu własnych umiejętności <b>pod nową nazwą</b>, zmień <code>profil.json</code>
+i <code>system.md</code>, a w <code>wiedza</code> podmień notatki na swoje. Własna umiejętność o nazwie umiejętności
+z instalatora jest pomijana.</div>
 
 <h2 id="pliki">Co wpisać do plików</h2>
 
@@ -114,6 +125,8 @@ ZASADY
 <h3>narzedzia.json — polecenia programu</h3>
 <p>Umiejętność samej wiedzy nie ma poleceń, ale plik musi istnieć:</p>
 <pre>{"narzedzia": []}</pre>
+<p class="muted">Poleceń wpisanych do własnej umiejętności program nie wykonuje — w rozmowie zobaczysz wtedy
+„program nie obsługuje poleceń umiejętności … — działa jako sama wiedza”.</p>
 
 <h3>Pliki dodatkowe (nieobowiązkowe)</h3>
 <table>
@@ -141,38 +154,47 @@ Przykładowe pytania: „jaka najmniejsza spoina pachwinowa?”, „minimalne a 
 <h2 id="zrodla">Dokumentacja z repozytorium albo ze wspólnego dysku</h2>
 <p>Nie trzeba kopiować dokumentacji ręcznie:</p>
 <ul>
-  <li><b>Z repozytorium</b> (GitHub itp.): Ustawienia → Umiejętności → przy umiejętności <b>„Źródła wiedzy…”</b> → adres
+  <li><b>Z repozytorium na GitHubie</b>: Ustawienia → Umiejętności → przy umiejętności <b>„Źródła wiedzy…”</b> → adres
       repozytorium i wzorce plików, np. <code>README.md; docs/**/*.md</code>. Pliki same się odświeżają co 6 godzin albo
-      przyciskiem „Aktualizuj”. Potrzebny jest git z dostępem do repozytorium.</li>
+      przyciskiem „Aktualizuj”. Potrzebny jest git z dostępem do repozytorium. Działają tylko adresy <code>https://github.com/…</code>
+      i <code>https://raw.githubusercontent.com/…</code>, a pobierane są tylko pliki tekstowe (<code>.md</code>, <code>.txt</code>,
+      <code>.json</code>, <code>.csv</code>, <code>.tsv</code>). Pobrana dokumentacja trafia do Twojego folderu wiedzy:
+      <span class="path">{{WIEDZA}}\&lt;umiejętność&gt;\zrodla</span></li>
   <li><b>Wspólny plik biura na dysku</b> (np. słownik dla wszystkich): to samo okno → „Pliki i foldery na dysku”.
       Ścieżka zostaje tylko w ustawieniach tego komputera.</li>
 </ul>
 
-<h2 id="wspolne">Własna umiejętność czy dla całego biura</h2>
+<h2 id="wspolne">Własna umiejętność czy z instalatora; własne notatki</h2>
 <ul>
-  <li><b>Folder, który utworzysz, jest tylko na tym komputerze.</b> To Twoja umiejętność — możesz ją zmieniać, jak chcesz.
-      Aktualizacja Amadeusza jej nie usuwa.</li>
-  <li><b>Umiejętności wspólne</b> (te, które przyszły z instalatorem) są takie same na wszystkich komputerach biura,
-      bo na nich działa obsługa programów.</li>
+  <li><b>Folder, który utworzysz w folderze własnych umiejętności, jest tylko na tym komputerze i tylko dla Ciebie.</b>
+      Możesz go zmieniać, jak chcesz. Aktualizacja Amadeusza go nie rusza.</li>
+  <li><b>Umiejętności z instalatora</b> są takie same na wszystkich komputerach biura, bo na nich działa obsługa programów.
+      <b>Nie da się ich zmieniać</b> — leżą w folderze programu, który jest tylko do odczytu, a każda aktualizacja wgrywa je od nowa.</li>
+  <li><b>Własne notatki do umiejętności z instalatora</b> (np. dopiski do <code>tekla</code> albo <code>office</code>) wkładasz do
+      swojego folderu wiedzy, do podfolderu o nazwie tej umiejętności:<br>
+      <span class="path">{{WIEDZA}}\&lt;umiejętność&gt;\</span><br>
+      Każdy plik <code>.md</code> albo <code>.txt</code> stamtąd model przeszukuje razem z wiedzą umiejętności (od następnej rozmowy);
+      plik <code>.txt</code> z parami terminów działa jak słownik. Podfolder <code>zrodla</code> zostaw programowi — tam trafia
+      dokumentacja pobierana z repozytoriów.</li>
 </ul>
-<div class="note"><b>Nie zmieniaj plików umiejętności wspólnych</b> (np. <code>tekla</code>, <code>office</code>) —
-następna aktualizacja Amadeusza nadpisze Twoje zmiany. Jeśli chcesz coś w nich poprawić albo dodać swoją umiejętność dla
-całego biura, przekaż folder osobie, która prowadzi Amadeusza: trafi do repozytorium i do następnego instalatora.
-Własne notatki we wspólnej umiejętności można dokładać do jej folderu <code>wiedza</code> pod <b>własną nazwą pliku</b>
-— te zostają.</div>
+<div class="note">Jeśli chcesz coś poprawić w umiejętności z instalatora albo dodać swoją umiejętność dla całego biura,
+przekaż folder osobie, która prowadzi Amadeusza: trafi do repozytorium i do następnego instalatora.</div>
 
 <h2 id="polecenia">Umiejętność z poleceniami programu</h2>
 <p>Żeby model mógł coś <b>zrobić</b> w programie (wstawić słup, otworzyć plik, zmienić profil), program musi umieć
 wykonać jego polecenie — to wymaga kodu. Plik <code>narzedzia.json</code> opisuje wtedy polecenia i ich parametry,
 a <code>przyklady.jsonl</code> pokazuje modelowi wzorcowe użycia.</p>
-<p>To zadanie dla programisty. Szablon takiej umiejętności jest w repozytorium Amadeusza w folderze
+<p>Dlatego polecenia mają tylko umiejętności z instalatora; własna umiejętność z poleceniami w <code>narzedzia.json</code>
+działa jako sama wiedza. To zadanie dla programisty. Szablon takiej umiejętności jest w repozytorium Amadeusza w folderze
 <code>szablony\profil</code>, a pełny opis formatu w <code>docs\profile.md</code>. Zgłoś, co program ma umieć —
 z przykładami zdań, jakimi będziesz o to prosić.</p>
 
 <h2>Gdy coś nie działa</h2>
 <table>
   <tr><th>Objaw</th><th>Co sprawdzić</th></tr>
-  <tr><td>Umiejętności nie ma na liście</td><td>Czy w folderze jest <code>profil.json</code>? Czy Amadeusz był uruchomiony ponownie (także zamknięty z zasobnika)?</td></tr>
+  <tr><td>Umiejętności nie ma na liście</td><td>Czy folder leży w folderze własnych umiejętności i jest w nim <code>profil.json</code>?
+      Czy Amadeusz był uruchomiony ponownie (także zamknięty z zasobnika)? Czy nazwa nie jest taka sama jak umiejętności z instalatora?
+      Czy w folderze nie ma plików gita (<code>.git</code>, <code>.gitattributes</code>…)? Uwagi są w Ustawieniach → Umiejętności.</td></tr>
   <tr><td>Błąd przy zaznaczeniu umiejętności</td><td>Czy są <code>system.md</code> i <code>narzedzia.json</code>? Czy JSON jest poprawny
       (cudzysłowy proste <code>"</code>, przecinki między polami, bez przecinka po ostatnim)?</td></tr>
   <tr><td>Polskie litery wyglądają jak „Ä…”</td><td>Plik zapisany nie w UTF-8 — w Notatniku „Zapisz jako” → kodowanie UTF-8.</td></tr>

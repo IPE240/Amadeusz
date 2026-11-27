@@ -134,7 +134,7 @@ dotnet build LokalneAI.sln
 ```
 
 Każde zbudowanie programu (Debug) odświeża też **`Amadeusz.exe`** w głównym folderze repozytorium. To jeden plik, do
-działania potrzebuje .NET 10 Desktop Runtime i folderu `profile` obok. Robi to [narzedzia/odswiez_amadeusza.ps1](narzedzia/odswiez_amadeusza.ps1),
+działania potrzebuje .NET 10 Desktop Runtime i folderu `profile` obok (tryb deweloperski). Robi to [narzedzia/odswiez_amadeusza.ps1](narzedzia/odswiez_amadeusza.ps1),
 a z przełącznikiem `-Skrot` tworzy też skrót na pulpicie. Gdy okno jest otwarte, stary plik dostaje nazwę
 `Amadeusz.stary.exe`, a nowa wersja startuje przy następnym uruchomieniu. Oba pliki są w `.gitignore`.
 
@@ -173,11 +173,15 @@ a z przełącznikiem `-Skrot` tworzy też skrót na pulpicie. Gdy okno jest otwa
     PostgreSQL program od razu sprawdza (tylko odczyt). Profil z polem `poswiadczenie` (np. `cde`) widać w zakładce
     Code dopiero, gdy jest jego wpis — kto nie ma bazy, nie widzi profilu. Dane z wersji do 0.4 (ustawienia i
     `klucze.json`) program przenosi tu sam przy pierwszym uruchomieniu;
-  - udostępnianie: hasło dla gości (Menedżer poświadczeń Windows), przełącznik, port, „Kontekst tego komputera” (limit
+  - udostępnianie: hasło dla gości (Menedżer poświadczeń Windows; przycisk „Wylosuj hasło”; hasło musi być inne niż hasło
+    do Windows i pulpitu zdalnego), przełącznik, port, „Kontekst tego komputera” (limit
     dla innych i stały kontekst modelu „domyślny”), „Gniazda” (`auto` albo 1–4 zapytania naraz; program zapisuje
     `OLLAMA_NUM_PARALLEL`, po zmianie trzeba uruchomić Ollamę ponownie), „Model domyślny”, „Modele, które wolno liczyć innym
-    komputerom”, otwarcie portu w zaporze, odcisk certyfikatu. Inne komputery łączą się tylko przez HTTPS z hasłem gościa, tylko z sieci
-    lokalnej (nie przez VPN); zmiana adresu sieciowego sama wyłącza udostępnianie. Hasła gościa innych komputerów są
+    komputerom”, otwarcie portu w zaporze, odcisk certyfikatu. Inne komputery łączą się tylko przez HTTPS (TLS 1.2/1.3)
+    z hasłem gościa, tylko z sieci lokalnej (nie przez VPN); nowy komputer na liście „Gdzie liczyć” trzeba potwierdzić
+    w okienku z pełnym odciskiem certyfikatu (okno nigdy nie przypina go po cichu); zmiana adresu sieciowego sama wyłącza
+    udostępnianie. Udostępnianie nie włączy się, gdy Ollama jest dostępna z sieci (`OLLAMA_HOST` inny niż 127.0.0.1 albo
+    otwarty port na adresie sieci); goście mają limity (dozwolone opcje, do 4096 tokenów odpowiedzi, 10 minut, 64 połączenia). Hasła gościa innych komputerów są
     w Menedżerze poświadczeń jako typ „Amadeusz” ([docs/siec.md](docs/siec.md));
   - kolejkę z przyciskiem „Odrzuć” dla zapytań innych komputerów i liczniki tokenów: ile model tego PC przeczytał
     i napisał dla każdego komputera (dokładnie, z Ollamy), z przyciskiem „Resetuj”;
@@ -300,6 +304,10 @@ Odpowiedź jest pokazywana dokładnie tak, jak zwrócił ją model, łącznie ze
 | `%APPDATA%\LokalneAI\klucze.json` | klucze API modeli w chmurze, zaszyfrowane kontem Windows |
 | `<folder grupy>\.amadeusz\*.json` | rozmowy zakładki Code (grupa „Niezgrupowane”: `Dokumenty\Amadeusz`); kosz w `.amadeusz\kosz\` |
 | `Dokumenty\Amadeusz\Czat\[<grupa>\]*.json` | rozmowy zakładki Czat; kosz w `Czat\kosz\` (kasowany po 7 dniach) |
+| `%ProgramFiles%\Amadeusz` | program (po instalacji, tylko do odczytu; `MANIFEST.json` = sumy SHA-256 plików); w czasie pracy nic się tu nie zapisuje |
+| `%LOCALAPPDATA%\LokalneAI\umiejetnosci\<nazwa>\` | własne umiejętności użytkownika (nie uruchamiają poleceń) |
+| `%LOCALAPPDATA%\LokalneAI\wiedza\<umiejętność>\` | własne notatki (.md, .txt); pobrana wiedza ze źródeł w podfolderze `zrodla` |
+| `%APPDATA%\LokalneAI\zrodla\<umiejętność>.json` | źródła wiedzy zmienione przez użytkownika („Źródła wiedzy…”) |
 | `%LOCALAPPDATA%\LokalneAI\wiedza_z_dysku\` | kopie plików wiedzy z dysku (np. wspólnego glosariusza) na czas, gdy dysk jest niedostępny |
 | `%LOCALAPPDATA%\LokalneAI\historia.jsonl` | pytania i odpowiedzi ze statystykami, jeden JSON w linii; tylko na tym PC, zapis można wyłączyć |
 | `%LOCALAPPDATA%\LokalneAI\bledy.log` | nieoczekiwane błędy programu |
@@ -363,18 +371,30 @@ Kod wyjścia: 0 to odpowiedź, 1 to błąd w odpowiedzi, 2 i 3 to wyjątek. Peł
 ## Instalator
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File narzedzia\zbuduj_instalator.ps1 -Wersja 0.7.0
+powershell -NoProfile -ExecutionPolicy Bypass -File narzedzia\zbuduj_instalator.ps1 -Wersja 0.9.0
 ```
 
 Skrypt najpierw uruchamia testy, potem buduje `dist\Amadeusz-<wersja>.zip` (ok. 60 MB, program self-contained, więc
-.NET nie jest potrzebny). Na komputerze użytkownika: rozpakować i uruchomić `instaluj.bat`. Z klonu repozytorium
-wystarczy `instalator\instaluj.bat` (sam zbuduje program, potrzebny .NET SDK 10). Nie są potrzebne prawa
-administratora. Skróty nazywają się „Amadeusz” (te ze starszych wersji, „LokalneAI”, instalator zamienia), a folder
-programu i ustawień zostaje `LokalneAI`. Szczegóły w `instalator\CZYTAJ.txt`:
+.NET nie jest potrzebny), `MANIFEST.json` (SHA-256 każdego pliku) i `Amadeusz-<wersja>.zip.sha256`. Przełączniki
+skryptu: `-BezTestow`, `-BezPublikacji`, `-BezZipa`, `-Cel`, `-Program`.
+
+Na komputerze użytkownika: sprawdzić sumę zipa (`Get-FileHash .\Amadeusz-<wersja>.zip -Algorithm SHA256`) i porównać ją
+z sumą podaną **innym kanałem** niż sam zip (plik `.sha256` obok zipa mógł zostać podmieniony razem z nim), rozpakować
+i uruchomić `instaluj.bat`. Z klonu repozytorium wystarczy `instalator\instaluj.bat` (sam zbuduje program, potrzebny
+.NET SDK 10). Program ląduje w **`C:\Program Files\Amadeusz`** (tylko do odczytu dla użytkowników), więc krok
+kopiowania wymaga zgody administratora (okienko UAC; anulowanie nic nie zmienia). Reszta (Ollama, modele, skróty,
+ustawienia) trafia na konto użytkownika. Inny folder: `instaluj.bat -Folder "D:\Programy\Amadeusz"`. Skróty nazywają
+się „Amadeusz” (te ze starszych wersji, „LokalneAI”, instalator zamienia), w Ustawieniach → Aplikacje jest wpis
+„Amadeusz (LokalneAI)”. Instalator sprawdza pliki paczki według `MANIFEST.json`, nie pozwala cofnąć wersji
+(`-PozwolStarsza`) i przenosi dane ze starej instalacji w `%LOCALAPPDATA%\Programs\LokalneAI` (własne umiejętności,
+zmienione źródła wiedzy, notatki, pobraną wiedzę) do folderów z sekcji „Gdzie są dane”, po czym ją usuwa. Odinstalowanie:
+Ustawienia → Aplikacje (usuwa pliki programu ze zgodą administratora; dane, certyfikat bramy i `OLLAMA_NUM_PARALLEL`
+zostają, chyba że odpowiesz inaczej). Szczegóły w `instalator\CZYTAJ.txt`:
 
 - `instaluj.bat`: Ollama i modele na tym komputerze — instalator pokazuje listę modeli z rozmiarami, zaznacza zalecany
   według pamięci karty graficznej i pobiera wybrane (kilka naraz; pierwszy = model domyślny programu);
 - `instaluj.bat -SerwerModelu http://serwer-ai:11434`: model na serwerze w biurze;
+- `instaluj.bat -BezOllamy`: bez Ollamy na tym komputerze (liczy inny komputer albo chmura);
 - `instaluj.bat -Model <tag>[,<tag>…]` albo `-BezPytan` (zalecany): bez pytania o modele.
 
 ### Kopia działającej Ollamy (serwer biura)

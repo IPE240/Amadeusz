@@ -77,6 +77,14 @@ internal static class AutoTest
                 gdzie = viewModel.Network.RemoteDescription,
                 baner = viewModel.BannerText,
                 status = viewModel.StatusText,
+                // Umiejętności z pochodzeniem i wynik policjanta od gita (w kontroli bez okienka — znalezisko jest tutaj).
+                umiejetnosci = ProfilesFolder.Entries().Select(s => s.Name + (s.IsOwn ? " (własna)" : "")).ToList(),
+                policjant = new
+                {
+                    znaleziska = ProfilesFolder.Police.Findings,
+                    wylaczone = ProfilesFolder.Police.BlockedSkills,
+                    uwagi = ProfilesFolder.WarningText(),
+                },
             };
             File.WriteAllText(
                 Path.Combine(outputDir, "wynik.json"),
@@ -134,7 +142,7 @@ internal static class AutoTest
         if (commands.Remove("#zrodla"))
         {
             // Zrzut okna „Źródła wiedzy” wybranego profilu (bez zapisu).
-            var sources = new SourcesWindow(options.Harness!, Path.Combine(context.ProfilesRoot, options.Harness!), Path.GetTempPath())
+            var sources = new SourcesWindow(options.Harness!)
             {
                 ShowActivated = false,
                 ShowInTaskbar = false,
@@ -177,6 +185,7 @@ internal static class AutoTest
         File.WriteAllText(Path.Combine(outputDir, "harness.json"), JsonSerializer.Serialize(new
         {
             profil = view.ProfileName,
+            policjant = ProfilesFolder.Police.Findings,
             liczy = context.ComputeWhere,
             kontekst = view.Panel.Session?.Context?.ToString(),
             rozmowa = view.CurrentConversationPath,

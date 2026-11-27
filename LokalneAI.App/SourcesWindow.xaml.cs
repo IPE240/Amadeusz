@@ -6,13 +6,13 @@ using LokalneAI.Harness.Tools;
 namespace LokalneAI.App;
 
 /// <summary>
-/// Repozytoria i adresy, z których profil pobiera dokumentację (<c>zrodla.json</c>), bez ręcznej edycji JSON-a.
-/// „Zapisz i pobierz” od razu ściąga pliki do <c>wiedza\zrodla\</c>; potem aktualizują się same co 6 godzin.
+/// Repozytoria i adresy, z których umiejętność pobiera dokumentację, bez ręcznej edycji JSON-a. Pokazuje źródła użytkownika
+/// (<c>%APPDATA%\LokalneAI\zrodla\&lt;umiejętność&gt;.json</c>), a gdy ich nie ma — <c>zrodla.json</c> umiejętności; zapisuje zawsze
+/// do pliku użytkownika (folderu umiejętności nie zmienia). „Zapisz i pobierz” od razu ściąga pliki do
+/// <c>%LOCALAPPDATA%\LokalneAI\wiedza\&lt;umiejętność&gt;\zrodla\</c>; potem aktualizują się same co 6 godzin.
 /// </summary>
 public partial class SourcesWindow : Window
 {
-    private readonly string _profileFolder;
-    private readonly string _cacheFolder;
     private readonly ObservableCollection<SourceRow> _rows = new();
     private readonly List<KnowledgeSource> _original;
     private readonly string _profileName;
@@ -23,8 +23,7 @@ public partial class SourcesWindow : Window
     /// <paramref name="diskPaths"/> i <paramref name="saveDiskPaths"/>: pliki i foldery na dysku tej umiejętności
     /// (<see cref="AppSettings.DiskKnowledge"/>); null = bez tej sekcji (np. kontrola bez klikania).
     /// </summary>
-    public SourcesWindow(string profileName, string profileFolder, string cacheFolder,
-        IEnumerable<string>? diskPaths = null, Action<List<string>>? saveDiskPaths = null)
+    public SourcesWindow(string profileName, IEnumerable<string>? diskPaths = null, Action<List<string>>? saveDiskPaths = null)
     {
         InitializeComponent();
         _profileName = profileName;
@@ -35,14 +34,15 @@ public partial class SourcesWindow : Window
         }
 
         DiskList.ItemsSource = _diskPaths;
-        _profileFolder = profileFolder;
-        _cacheFolder = cacheFolder;
         Title = "Źródła wiedzy — umiejętność " + profileName;
         IntroText.Text = "Wklej adres repozytorium (ten sam co do „git clone”, np. https://github.com/Firma/Repo.git) i wzorce plików "
-            + "z dokumentacją: README.md; docs/**/*.md (** = z podfolderami; puste pole = wszystkie pliki .md). Gałąź może zostać pusta. Pliki trafią do " + System.IO.Path.Combine(profileFolder, "wiedza", "zrodla")
+            + "z dokumentacją: README.md; docs/**/*.md (** = z podfolderami; puste pole = wszystkie pliki .md). Gałąź może zostać pusta. Pliki trafią do "
+            + System.IO.Path.Combine(ProfilesFolder.Locations.KnowledgeFolder(profileName), "zrodla")
             + ", a asystent przeszuka je, gdy czegoś nie wie. Repozytoria prywatne działają, jeśli git na tym komputerze ma do nich dostęp. "
-            + "Pojedynczy plik z internetu: wklej jego adres i zostaw pole Pliki puste.";
-        _original = KnowledgeSync.ReadSources(profileFolder).ToList();
+            + "Pojedynczy plik z internetu: wklej jego adres i zostaw pole Pliki puste. Dozwolone są tylko adresy https:// z github.com "
+            + "i raw.githubusercontent.com oraz pliki .md, .txt, .json, .csv, .tsv. Lista zapisuje się w Twoich ustawieniach ("
+            + ProfilesFolder.Locations.SourcesOverride(profileName) + ") i zastępuje źródła, z którymi umiejętność przyszła.";
+        _original = ProfilesFolder.SafeSources(profileName).ToList();
         foreach (var source in _original)
         {
             _rows.Add(new SourceRow
@@ -158,7 +158,26 @@ public partial class SourcesWindow : Window
         Grid.CommitEdit();
         Grid.CommitEdit();
         var sources = _rows.Where(r => !string.IsNullOrWhiteSpace(r.Adres)).Select(ToSource).ToList();
-        KnowledgeSync.WriteSources(_profileFolder, sources);
+        foreach (var source in sources)
+        {
+            if (KnowledgeSync.Validate(source) is { } problem)
+            {
+                StatusText.Text = "Nie zapisałem. " + (source.Repo ?? source.Url) + ": " + problem + ".";
+                return;
+            }
+        }
+
+        try
+        {
+            // Plik użytkownika — zastępuje zrodla.json umiejętności; folder programu zostaje nietknięty.
+            KnowledgeSync.WriteSourcesFile(ProfilesFolder.Locations.SourcesOverride(_profileName), sources);
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        {
+            StatusText.Text = "Nie zapisałem listy źródeł: " + ex.Message;
+            return;
+        }
+
         if (sources.Count == 0)
         {
             StatusText.Text = "Zapisano: umiejętność nie ma źródeł.";
@@ -169,7 +188,7 @@ public partial class SourcesWindow : Window
         StatusText.Text = "Pobieram dokumentację…";
         try
         {
-            var result = await Task.Run(() => KnowledgeSync.SyncAsync(_profileFolder, _cacheFolder));
+            var result = await Task.Run(() => KnowledgeSync.SyncAsync(ProfilesFolder.SyncOptions(_profileName)));
             StatusText.Text = "Gotowe: " + result + ". Nowa sesja asystenta użyje nowych plików.";
         }
         catch (Exception ex)

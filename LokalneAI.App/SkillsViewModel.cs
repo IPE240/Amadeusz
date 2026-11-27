@@ -8,9 +8,10 @@ using LokalneAI.Harness.Tools;
 namespace LokalneAI.App;
 
 /// <summary>
-/// Ustawienia → „Umiejętności”: lista umiejętności (foldery z <c>profile\</c>) z opisem i stanem wiedzy, a przy każdej
-/// „Źródła wiedzy…” (repozytoria i pliki na dysku), „Otwórz folder” i „Aktualizuj” (pobranie dokumentacji z <c>zrodla.json</c>).
-/// Po zmianie zakładka Code buduje sesję od nowa (<see cref="Changed"/>).
+/// Ustawienia → „Umiejętności”: lista umiejętności (z instalatora — <c>profile\</c> obok programu, tylko do odczytu — i własnych
+/// z <c>%LOCALAPPDATA%\LokalneAI\umiejetnosci</c>) z opisem, pochodzeniem i stanem wiedzy, a przy każdej „Źródła wiedzy…”
+/// (repozytoria i pliki na dysku), „Otwórz folder” i „Aktualizuj” (pobranie dokumentacji do folderu wiedzy użytkownika).
+/// Po zmianie zakładka Code buduje sesję od nowa (<see cref="Changed"/>). Program niczego nie zapisuje w folderze instalacji.
 /// </summary>
 public sealed class SkillsViewModel : ObservableObject
 {
@@ -19,19 +20,41 @@ public sealed class SkillsViewModel : ObservableObject
     private string _status = "";
     private bool _busy;
 
-    public SkillsViewModel(AppSettings settings, Action saveSettings, string skillsRoot)
+    public SkillsViewModel(AppSettings settings, Action saveSettings)
     {
         _settings = settings;
         _saveSettings = saveSettings;
-        SkillsRoot = skillsRoot;
         SyncAllCommand = new RelayCommand(SyncAllAsync, () => !_busy);
-        OpenRootCommand = new RelayCommand(() => OpenFolder(SkillsRoot));
+        OpenRootCommand = new RelayCommand(OpenOwnRoot);
         HowToCommand = new RelayCommand(OpenHowTo);
         Reload();
     }
 
-    /// <summary>Folder z umiejętnościami (<c>profile\</c> obok programu).</summary>
-    public string SkillsRoot { get; }
+    /// <summary>Folder własnych umiejętności użytkownika (<c>%LOCALAPPDATA%\LokalneAI\umiejetnosci</c>) — otwiera go „Otwórz folder umiejętności”.</summary>
+    public string SkillsRoot => ProfilesFolder.Locations.OwnRoot;
+
+    /// <summary>Uwagi: pliki gita znalezione w folderach Amadeusza (wyłączone umiejętności) i pominięte własne umiejętności; puste = nic.</summary>
+    public string Warning { get; private set; } = "";
+
+    /// <summary>Gdzie leżą umiejętności — do opisu sekcji.</summary>
+    public string LocationsText
+        => "Umiejętności " + (ProfilesFolder.Locations.IsDevelopment ? "z repozytorium" : "z instalatora") + ": " + ProfilesFolder.Find()
+            + (ProfilesFolder.Locations.IsDevelopment ? "" : " (tylko do odczytu)") + ". Własne umiejętności: " + SkillsRoot
+            + ". Pobrana wiedza i własne notatki: " + ProfilesFolder.Locations.KnowledgeRoot + "\\<umiejętność>.";
+
+    /// <summary>Tworzy (gdy trzeba) i otwiera folder własnych umiejętności; folderu instalacji program nie zmienia.</summary>
+    private void OpenOwnRoot()
+    {
+        try
+        {
+            Directory.CreateDirectory(SkillsRoot);
+            OpenFolder(SkillsRoot);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Status = "Nie utworzyłem folderu własnych umiejętności: " + e.Message;
+        }
+    }
 
     public ObservableCollection<SkillRow> Rows { get; } = [];
 
@@ -43,15 +66,18 @@ public sealed class SkillsViewModel : ObservableObject
     public RelayCommand HowToCommand { get; }
 
     /// <summary>
-    /// Zapisuje instrukcję dodawania umiejętności (zasób programu) do <c>%LOCALAPPDATA%\LokalneAI\pomoc\</c> ze ścieżką folderu
-    /// umiejętności tego komputera i zwraca ścieżkę pliku.
+    /// Zapisuje instrukcję dodawania umiejętności (zasób programu) do <c>%LOCALAPPDATA%\LokalneAI\pomoc\</c> ze ścieżkami tego
+    /// komputera (folder własnych umiejętności, folder wiedzy użytkownika, folder umiejętności z instalatora) i zwraca ścieżkę pliku.
     /// </summary>
     public static string WriteHowTo(string skillsRoot)
     {
         using var stream = typeof(SkillsViewModel).Assembly.GetManifestResourceStream("LokalneAI.App.JakDodacUmiejetnosc.html")
             ?? throw new InvalidOperationException("W programie brakuje instrukcji (zasób JakDodacUmiejetnosc.html).");
         using var reader = new StreamReader(stream, System.Text.Encoding.UTF8);
-        var html = reader.ReadToEnd().Replace("{{FOLDER}}", System.Net.WebUtility.HtmlEncode(skillsRoot), StringComparison.Ordinal);
+        var html = reader.ReadToEnd()
+            .Replace("{{FOLDER}}", System.Net.WebUtility.HtmlEncode(skillsRoot), StringComparison.Ordinal)
+            .Replace("{{WIEDZA}}", System.Net.WebUtility.HtmlEncode(ProfilesFolder.Locations.KnowledgeRoot), StringComparison.Ordinal)
+            .Replace("{{INSTALACJA}}", System.Net.WebUtility.HtmlEncode(ProfilesFolder.Find()), StringComparison.Ordinal);
         var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LokalneAI", "pomoc");
         Directory.CreateDirectory(folder);
         var path = Path.Combine(folder, "jak-dodac-umiejetnosc.html");
@@ -89,11 +115,13 @@ public sealed class SkillsViewModel : ObservableObject
     public void Reload()
     {
         Rows.Clear();
-        foreach (var name in ProfilesFolder.List(SkillsRoot))
+        foreach (var skill in ProfilesFolder.Entries())
         {
-            Rows.Add(new SkillRow(this, name, Path.Combine(SkillsRoot, name)));
+            Rows.Add(new SkillRow(this, skill.Name, skill.Folder));
         }
 
+        Warning = ProfilesFolder.WarningText();
+        OnPropertyChanged(nameof(Warning));
         OnPropertyChanged(nameof(Summary));
     }
 
@@ -102,7 +130,7 @@ public sealed class SkillsViewModel : ObservableObject
 
     internal void OpenSources(SkillRow row)
     {
-        var window = new SourcesWindow(row.Name, row.Folder, RepoCache, DiskPaths(row.Name), updated =>
+        var window = new SourcesWindow(row.Name, DiskPaths(row.Name), updated =>
         {
             _settings.DiskKnowledge ??= [];
             if (updated.Count == 0)
@@ -134,7 +162,7 @@ public sealed class SkillsViewModel : ObservableObject
         }
     }
 
-    /// <summary>Pobiera dokumentację umiejętności z jej <c>zrodla.json</c>.</summary>
+    /// <summary>Pobiera dokumentację umiejętności z jej źródeł (użytkownika albo <c>zrodla.json</c>) do folderu wiedzy użytkownika.</summary>
     internal async Task SyncAsync(SkillRow row)
     {
         if (!row.HasSources)
@@ -148,7 +176,7 @@ public sealed class SkillsViewModel : ObservableObject
         Status = "Aktualizuję wiedzę umiejętności " + row.Name + "…";
         try
         {
-            var result = await Task.Run(() => KnowledgeSync.SyncAsync(row.Folder, RepoCache));
+            var result = await Task.Run(() => KnowledgeSync.SyncAsync(ProfilesFolder.SyncOptions(row.Name)));
             Status = "Wiedza umiejętności " + row.Name + ": " + result + ". Następne polecenie w zakładce Code użyje nowych plików.";
             Changed?.Invoke(this, EventArgs.Empty);
         }
@@ -203,13 +231,22 @@ public sealed class SkillRow : ObservableObject
 
     public string Description { get; }
 
+    /// <summary>„z instalatora” (albo „z repozytorium” przy pracy z drzewa źródeł) lub „własna”.</summary>
+    public string Origin => ProfilesFolder.OriginText(Name);
+
+    /// <summary>Podpowiedź przy pochodzeniu: gdzie leży umiejętność i czy jej polecenia działają.</summary>
+    public string OriginTip => ProfilesFolder.IsOwn(Name)
+        ? "Własna umiejętność z folderu " + Folder + ". Działa jako wiedza i zasady; poleceń własnych umiejętności program nie wykonuje."
+        : "Umiejętność " + Origin + ": " + Folder + ". Plików w tym folderze program nie zmienia — własne notatki wkładaj do "
+            + ProfilesFolder.Locations.KnowledgeFolder(Name) + ".";
+
     public RelayCommand SourcesCommand { get; }
 
     public RelayCommand OpenFolderCommand { get; }
 
     public RelayCommand SyncCommand { get; }
 
-    /// <summary>Czy umiejętność ma repozytoria albo adresy w <c>zrodla.json</c>.</summary>
+    /// <summary>Czy umiejętność ma repozytoria albo adresy w źródłach (plik użytkownika albo <c>zrodla.json</c>).</summary>
     public bool HasSources => SafeSources().Count > 0;
 
     public bool IsSyncing
@@ -228,7 +265,7 @@ public sealed class SkillRow : ObservableObject
             if (sources > 0)
             {
                 parts.Add(sources == 1 ? "1 źródło" : sources + " źródła");
-                var last = KnowledgeSync.LastSync(Folder);
+                var last = KnowledgeSync.LastSyncIn(ProfilesFolder.Locations.KnowledgeFolder(Name));
                 parts.Add(last is null ? "jeszcze nie pobrane" : "aktualizacja " + last.Value.ToString("dd.MM HH:mm"));
             }
 
@@ -248,15 +285,5 @@ public sealed class SkillRow : ObservableObject
         OnPropertyChanged(nameof(HasSources));
     }
 
-    private IList<KnowledgeSource> SafeSources()
-    {
-        try
-        {
-            return KnowledgeSync.ReadSources(Folder);
-        }
-        catch (Exception e) when (e is IOException or System.Text.Json.JsonException or InvalidDataException)
-        {
-            return [];
-        }
-    }
+    private IList<KnowledgeSource> SafeSources() => ProfilesFolder.SafeSources(Name);
 }

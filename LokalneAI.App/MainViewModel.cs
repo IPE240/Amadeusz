@@ -140,13 +140,13 @@ public sealed class MainViewModel : ObservableObject
             DescribeThisComputer();
             RebuildModels();
         };
-        if (_settings.AddDefaultSkills(ProfilesFolder.List(ProfilesFolder.Find())))
+        if (_settings.AddDefaultSkills(ProfilesFolder.List()))
         {
             SaveSettings(); // np. nowa umiejętność „formatowanie” dopisana raz do profili i do wyboru w zakładce Code
         }
 
-        WorkProfiles = new WorkProfilesViewModel(_settings, SaveSettings, ProfilesFolder.Find());
-        Skills = new SkillsViewModel(_settings, SaveSettings, ProfilesFolder.Find());
+        WorkProfiles = new WorkProfilesViewModel(_settings, SaveSettings);
+        Skills = new SkillsViewModel(_settings, SaveSettings);
         Ocr = new OcrViewModel(_settings, SaveSettings);
         if (_settingsStore.LoadError is { } loadError)
         {
@@ -968,7 +968,9 @@ public sealed class MainViewModel : ObservableObject
         }
 
         // „Popraw / jeszcze raz”: wyższa temperatura (przy 0,1 to samo pytanie daje prawie to samo).
-        if (TurnIntent.AsksForCorrection(question) && Exchanges.Any(e => e.Completed && !e.IsError))
+        // Prośby („popraw”, „sprawdź w internecie”) tylko z tekstu wpisanego przez użytkownika — nie z tekstu wklejonego obrazka (OCR).
+        var typed = TurnInput.FromText(question).Command;
+        if (TurnIntent.AsksForCorrection(typed) && Exchanges.Any(e => e.Completed && !e.IsError))
         {
             temperature = Math.Max(temperature, 0.5);
         }
@@ -987,7 +989,7 @@ public sealed class MainViewModel : ObservableObject
             return;
         }
 
-        if (TurnIntent.AsksForWeb(question))
+        if (TurnIntent.AsksForWeb(typed))
         {
             StatusText = "Prosisz o sprawdzenie w internecie, a dostęp jest zablokowany — włącz „Odblokuj dostęp do internetu” na górze okna.";
         }
@@ -1562,8 +1564,9 @@ public sealed class MainViewModel : ObservableObject
     {
         try
         {
+            // Tylko umiejętność z instalatora (własna o tej nazwie nie trafia do czatu) i nie wyłączona przez policjanta od gita.
             var path = Path.Combine(ProfilesFolder.Find(), "formatowanie", "system.md");
-            return File.Exists(path) ? File.ReadAllText(path).Trim() : null;
+            return File.Exists(path) && !ProfilesFolder.IsBlocked("formatowanie") ? File.ReadAllText(path).Trim() : null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

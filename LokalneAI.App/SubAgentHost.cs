@@ -35,6 +35,25 @@ internal sealed class SubAgentHostOptions
     /// <summary>Umiejętności, gdy model nie poda żadnych (zwykle te same, co sesja główna).</summary>
     public IReadOnlyList<string> DefaultSkills { get; init; } = [];
 
+    /// <summary>Umiejętności samych zasad (np. formatowanie) — nie liczą się do granicy <see cref="SubAgentLimits.MaxSkills"/>.</summary>
+    public IReadOnlyCollection<string> RuleOnlySkills { get; init; } = [];
+
+    /// <summary>
+    /// Dostawca w chmurze, który liczy sesję główną (id z <see cref="CloudProvider"/>); null = model lokalny. Wynik podagenta wraca
+    /// do modelu głównego, czyli do tego dostawcy — umiejętność, której pole „chmura” go nie dopuszcza, jest odmawiana (zasada 11).
+    /// </summary>
+    public string? MainCloudProvider { get; init; }
+
+    /// <summary>Nazwa dostawcy do komunikatu, np. „OpenAI”.</summary>
+    public string? MainCloudName { get; init; }
+
+    /// <summary>
+    /// Ustawienia (profil.json) wszystkich umiejętności z listy okna, także tych, których podagent przy bieżącym modelu w chmurze
+    /// nie może dostać — żeby odmowa mówiła dlaczego, a nie „nie ma takiej umiejętności”.
+    /// </summary>
+    public IReadOnlyDictionary<string, LokalneAI.Harness.Profiles.ProfileSettings?> SkillSettings { get; init; }
+        = new Dictionary<string, LokalneAI.Harness.Profiles.ProfileSettings?>();
+
     /// <summary>Kontekst sesji głównej; podagent dostaje tyle albo mniej, gdy tamten komputer przyjmuje mniej.</summary>
     public int ContextLength { get; init; } = 16384;
 
@@ -59,6 +78,12 @@ internal sealed class SubAgentHostOptions
 /// </summary>
 internal sealed class SubAgentHost : ISubAgentHost
 {
+    /// <summary>
+    /// Prawdziwe tokeny na jeden szacowany dla modeli, na których już liczył podagent (wspólne dla wszystkich sesji okna):
+    /// poprawka do <see cref="SubAgentLimits.CheckPrompt"/>. Pierwsze zlecenie na danym modelu idzie z samym szacunkiem.
+    /// </summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, double> TokenRatios = new(StringComparer.OrdinalIgnoreCase);
+
     private readonly SubAgentHostOptions _options;
     private readonly List<Machine> _machines = [];
     private readonly SemaphoreSlim _pick = new(1, 1);
@@ -105,13 +130,28 @@ internal sealed class SubAgentHost : ISubAgentHost
 
     public async Task<SubAgentResult> RunAsync(SubAgentRequest request, Action<HarnessEvent> report, CancellationToken cancellationToken)
     {
-        var skills = (request.Skills is { Count: > 0 } wanted ? wanted : _options.DefaultSkills)
-            .Where(s => _options.Skills.Any(k => string.Equals(k.Name, s, StringComparison.OrdinalIgnoreCase)))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
+        var asked = (request.Skills is { Count: > 0 } wanted ? wanted : _options.DefaultSkills).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        // Zasada 11: przy modelu głównym w chmurze umiejętność, która tego dostawcy nie dopuszcza, nie idzie do podagenta
+        // (jego wynik wróciłby do tego dostawcy). Odmowa wprost, zanim cokolwiek policzy.
+        var known = asked.Select(s => _options.SkillSettings.Keys.FirstOrDefault(k => string.Equals(k, s, StringComparison.OrdinalIgnoreCase))).OfType<string>().ToList();
+        if (SubAgentLimits.CheckCloud(known, _options.MainCloudProvider, s => _options.SkillSettings.GetValueOrDefault(s), _options.MainCloudName) is { } cloudProblem)
+        {
+            return Failure(cloudProblem);
+        }
+
+        var skills = asked
+            .Select(s => _options.Skills.FirstOrDefault(k => string.Equals(k.Name, s, StringComparison.OrdinalIgnoreCase))?.Name)
+            .OfType<string>()
             .ToList();
         if (skills.Count == 0)
         {
             return Failure("Podagent nie ma żadnej umiejętności do tego zadania. Dostępne: " + string.Join(", ", _options.Skills.Select(s => s.Name)) + ".");
+        }
+
+        // Najwyżej trzy umiejętności (bez samych zasad) — inaczej kontekst podagenta zapełnia się przed zadaniem.
+        if (SubAgentLimits.CheckSkills(skills, s => _options.RuleOnlySkills.Contains(s, StringComparer.OrdinalIgnoreCase)) is { } skillsProblem)
+        {
+            return Failure(skillsProblem);
         }
 
         Machine? machine;
@@ -174,9 +214,34 @@ internal sealed class SubAgentHost : ISubAgentHost
             return Failure("Nie udało się przygotować podagenta (" + string.Join(", ", skills) + "): " + e.Message, machine.Name, info.Model);
         }
 
+        // Zasady i narzędzia najwyżej 60% kontekstu podagenta — reszta zostaje na zadanie i wyniki narzędzi. Szacunek ze znaków
+        // jest poprawiany stosunkiem z poprzedniego podagenta na tym modelu (Bielik dzieli polski tekst gęściej niż znaki / 3,2).
+        var systemPrompt = session.SystemPrompt;
+        if (SubAgentLimits.CheckPrompt(systemPrompt, context, skills, TokenRatios.GetValueOrDefault(model.Name, 1.0)) is { } promptProblem)
+        {
+            Interlocked.Decrement(ref machine.Active);
+            session.Dispose();
+            llm.Dispose();
+            return Failure(promptProblem, machine.Name, info.Model);
+        }
+
+        var measured = false;
+        void Report(HarnessEvent e)
+        {
+            // Pierwsze wywołanie modelu przez podagenta (bez historii): prawdziwe tokeny do szacunku — dla następnych zleceń.
+            var call = e.ModelCall ?? e.Inner?.ModelCall;
+            if (!measured && call is { PromptTokens: > 0 })
+            {
+                measured = true;
+                TokenRatios[model.Name] = SubAgentLimits.Calibrate(call.PromptTokens, systemPrompt + SubAgentRunner.BuildTask(request));
+            }
+
+            report(e);
+        }
+
         try
         {
-            return await SubAgentRunner.RunAsync(session, request, info, report, cancellationToken);
+            return await SubAgentRunner.RunAsync(session, request, info, Report, cancellationToken);
         }
         finally
         {

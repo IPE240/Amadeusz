@@ -24,12 +24,16 @@ Zakładka Code ma własny kontekst: lista „Kontekst” obok „Uprawnień” �
 
 # Dodać nową umiejętność: folder, profil.json, system.md, wiedza
 
-1. Skopiuj szablon `szablony\profil` z repozytorium do `profile\<nazwa>\` (obok programu albo w repozytorium).
-2. `profil.json`: nazwa, opis, `zakonczenie` (model / auto / mieszane), `narzedzia_wbudowane` (np. szukaj_wiedzy, kalkulator), `max_krokow`, opcjonalnie `internet`, `chmura` i `modele` (preferowane modele lokalne, np. `["qwen3.5:9b"]`).
-3. `system.md` — rola i zasady (do ok. 400 słów); `karta.md` — krótka ściąga; `narzedzia.json` — polecenia (`{"narzedzia": []}` dla samej wiedzy); `przyklady.jsonl` — przykłady.
-4. `wiedza\*.md` — dłuższa wiedza w sekcjach do ok. 900 znaków (nagłówek ze słowami z pytań).
-5. Uruchom program ponownie — umiejętność pojawi się na liście. Opis formatu: `docs\profile.md`; instrukcja dla ludzi: Ustawienia → Umiejętności → „Jak dodać nowe umiejętności”.
+1. Własna umiejętność to folder `%LOCALAPPDATA%\LokalneAI\umiejetnosci\<nazwa>\` (Ustawienia → Umiejętności → „Otwórz folder umiejętności”). Działa jako sama wiedza — poleceń własnych umiejętności program nie wykonuje. `profile\` obok programu jest z instalatora, tylko do odczytu.
+2. `profil.json`: nazwa, opis, `zakonczenie`, `narzedzia_wbudowane` (szukaj_wiedzy, kalkulator), `max_krokow`, opcjonalnie `internet`, `chmura`, `modele`.
+3. `system.md` — rola i zasady (do ok. 400 słów); `karta.md` — krótka ściąga; `narzedzia.json` — `{"narzedzia": []}`.
+4. `wiedza\*.md` — wiedza w sekcjach do ok. 900 znaków (nagłówek ze słowami z pytań).
+5. Uruchom program ponownie — umiejętność będzie na liście jako „własna”. Format: `docs\profile.md`; instrukcja: Ustawienia → Umiejętności → „Jak dodać nowe umiejętności”.
 
 # Wiedza z repozytoriów: Źródła wiedzy, zrodla.json, Aktualizuj wiedzę
 
-**Ustawienia → Umiejętności → Źródła wiedzy…**: adres repozytorium (jak do git clone) i wzorce plików, np. `README.md; docs/**/*.md`. Pliki trafiają do `wiedza\zrodla\<repozytorium>\` (nie edytować — nadpisze je aktualizacja) i odświeżają się same co 6 godzin albo przyciskiem „Aktualizuj wiedzę”. Potrzebny git z dostępem do repozytorium. Własne notatki (.md, .txt) wrzuca się do `profile\<nazwa>\wiedza\`. Glosariusz: plik z parami terminów w wierszach (`expansion joint – kompensator`).
+**Ustawienia → Umiejętności → Źródła wiedzy…**: adres repozytorium (jak do git clone) i wzorce plików, np. `README.md; docs/**/*.md`. Tylko adresy https z github.com i raw.githubusercontent.com, tylko pliki .md, .txt, .json, .csv, .tsv. Pliki trafiają do `%LOCALAPPDATA%\LokalneAI\wiedza\<nazwa>\zrodla\` (nie edytować) i odświeżają się co 6 godzin albo przyciskiem „Aktualizuj”. Potrzebny git z dostępem. Własne notatki (.md, .txt) do umiejętności: `%LOCALAPPDATA%\LokalneAI\wiedza\<nazwa>\`. Glosariusz: plik z parami terminów w wierszach (`expansion joint – kompensator`).
+
+# Policjant od gita: pliki .git w folderach Amadeusza, wyłączone umiejętności
+
+Przy starcie program sprawdza folder instalacji, `profile\`, własne umiejętności i wiedzę użytkownika. Plik albo folder `.git`, `.gitmodules`, `.gitattributes`, `.gitconfig`, `.githooks` = okienko z listą ścieżek, uwaga w Ustawieniach → Umiejętności i wpis w `bezpieczenstwo.log`; umiejętności, których to dotyczy, nie są wczytywane. Naprawa: zainstalować Amadeusza od nowa albo usunąć te pliki i uruchomić go ponownie. `.gitignore` jest dozwolony.

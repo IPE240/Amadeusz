@@ -164,6 +164,13 @@ public sealed class AppSettings
     public bool AgentsUseThisComputer { get; set; } = true;
 
     /// <summary>
+    /// Jednorazowe przeniesienie potwierdzeń komputerów z wersji 0.9.0 już zrobione (decyzja z 2026-11-27): wiersz listy „Gdzie liczyć”,
+    /// którego odcisk certyfikatu był już zapamiętany w <see cref="GatewayPins"/> (pierwsze połączenie w 0.9.0), liczy się jako
+    /// potwierdzony tym odciskiem. Potem odcisk w <see cref="GatewayPins"/> nie potwierdza wiersza sam.
+    /// </summary>
+    public bool MachinesConfirmationMigrated { get; set; }
+
+    /// <summary>
     /// Nazwa modelu „domyślny” w ustawieniach i zapytaniach (jak <c>GatewayModels.DefaultAlias</c> bramy): liczy model domyślny
     /// komputera, który liczy, ze stałym kontekstem tego komputera.
     /// </summary>
@@ -345,7 +352,7 @@ public sealed class AppSettings
         OpenSections = OpenSections?.Where(s => !string.IsNullOrWhiteSpace(s)).Distinct(StringComparer.Ordinal).ToList();
         ComputeOn = string.IsNullOrWhiteSpace(ComputeOn) ? null : ComputeOn.Trim();
         ShareOnLanAddresses = ShareOnLanAddresses?.Where(a => !string.IsNullOrWhiteSpace(a)).Select(a => a.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        GatewayPins = new Dictionary<string, string>(
+        var pins = new Dictionary<string, string>(
             (GatewayPins ?? []).Where(p => !string.IsNullOrWhiteSpace(p.Key) && !string.IsNullOrWhiteSpace(p.Value))
                 .GroupBy(p => p.Key.Trim().ToLowerInvariant())
                 .Select(g => new KeyValuePair<string, string>(g.Key, g.First().Value.Trim().ToUpperInvariant())),
@@ -353,8 +360,16 @@ public sealed class AppSettings
         AgentMachines = (AgentMachines ?? [])
             .Where(m => m is not null && !string.IsNullOrWhiteSpace(m.Address))
             .GroupBy(m => m.Address.Trim(), StringComparer.OrdinalIgnoreCase)
-            .Select(g => new AgentMachineSetting { Address = g.Key, Name = string.IsNullOrWhiteSpace(g.First().Name) ? null : g.First().Name!.Trim(), Enabled = g.First().Enabled })
+            .Select(g => new AgentMachineSetting
+            {
+                Address = g.Key,
+                Name = string.IsNullOrWhiteSpace(g.First().Name) ? null : g.First().Name!.Trim(),
+                Enabled = g.First().Enabled,
+                ConfirmedFingerprint = string.IsNullOrWhiteSpace(g.First().ConfirmedFingerprint) ? null : g.First().ConfirmedFingerprint!.Trim().ToUpperInvariant(),
+            })
             .ToList();
+        NormalizeConfirmations(pins);
+        GatewayPins = pins; // nowy słownik zamiast zmiany w miejscu — odciski czytają wątki w tle
         PreferredModel = string.IsNullOrWhiteSpace(PreferredModel) ? null : PreferredModel.Trim();
         AllowedModels = (AllowedModels ?? []).Where(m => !string.IsNullOrWhiteSpace(m)).Select(m => m.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         GatewaySlots = Math.Clamp(GatewaySlots, 0, 4);
@@ -390,6 +405,48 @@ public sealed class AppSettings
         CodeLastGroup = string.IsNullOrWhiteSpace(CodeLastGroup) ? null : CodeLastGroup.Trim();
 
         return this;
+    }
+
+    /// <summary>
+    /// Potwierdzenia komputerów z listy „Gdzie liczyć” (decyzja z 2026-11-27: liczą tylko komputery, których odcisk certyfikatu
+    /// użytkownik porównał i potwierdził):
+    /// <list type="number">
+    /// <item>raz, po aktualizacji z 0.9.0 (<see cref="MachinesConfirmationMigrated"/>): wiersz bez potwierdzenia, którego odcisk jest
+    /// już w <paramref name="pins"/>, dostaje ten odcisk jako potwierdzony (komputer, z którym już się łączono);</item>
+    /// <item>potwierdzony odcisk inny niż zapamiętany do połączeń — potwierdzenie znika (trzeba porównać od nowa);</item>
+    /// <item>potwierdzony odcisk, którego brak w <paramref name="pins"/> — wraca tam (połączenia przyjmują tylko zapamiętany odcisk);</item>
+    /// <item>niepotwierdzony wiersz jest odznaczony („licz” = false).</item>
+    /// </list>
+    /// </summary>
+    private void NormalizeConfirmations(Dictionary<string, string> pins)
+    {
+        foreach (var machine in AgentMachines)
+        {
+            var key = AgentMachineSetting.PinKey(machine.Address);
+            var pin = key is not null && pins.TryGetValue(key, out var found) ? found : null;
+            if (!MachinesConfirmationMigrated && !machine.IsConfirmed && pin is not null)
+            {
+                machine.ConfirmedFingerprint = pin;
+            }
+
+            if (machine.IsConfirmed && pin is not null && !string.Equals(pin, machine.ConfirmedFingerprint, StringComparison.OrdinalIgnoreCase))
+            {
+                machine.ConfirmedFingerprint = null;
+            }
+
+            if (machine.IsConfirmed && pin is null && key is not null)
+            {
+                pins[key] = machine.ConfirmedFingerprint!;
+            }
+
+            if (!machine.IsConfirmed || key is null)
+            {
+                machine.ConfirmedFingerprint = key is null ? null : machine.ConfirmedFingerprint;
+                machine.Enabled = false;
+            }
+        }
+
+        MachinesConfirmationMigrated = true;
     }
 }
 

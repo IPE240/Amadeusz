@@ -61,7 +61,7 @@ namespace LokalneAI.Harness.Tools
 
     /// <summary>
     /// Ustawienia strażnika bezpieczeństwa (<see cref="Session.SessionOptions.Safety"/>). Strażnik działa zawsze: domyślnie chroni foldery
-    /// Amadeusza (<c>%APPDATA%\LokalneAI</c>, <c>%LOCALAPPDATA%\LokalneAI</c>, <c>%LOCALAPPDATA%\Programs\LokalneAI</c>), folder programu-gospodarza,
+    /// Amadeusza (<c>%APPDATA%\LokalneAI</c>, <c>%LOCALAPPDATA%\LokalneAI</c>, <c>%LOCALAPPDATA%\Programs\LokalneAI</c>, <c>%ProgramFiles%\Amadeusz</c>), folder programu-gospodarza,
     /// foldery umiejętności sesji, autostart, profil PowerShella i foldery systemowe przed zmianą, a pliki z hasłami i kluczami — przed
     /// odczytem. Gospodarz dopisuje swoje foldery (np. repozytorium, folder wymiany mostu Tekli).
     /// </summary>
@@ -130,6 +130,10 @@ namespace LokalneAI.Harness.Tools
         private readonly HashSet<string> _userDomains = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<string> _modelUrls = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
+        /// <summary>Nazwy komputerów i adresy (słowa z liter ASCII, cyfr, kropek i myślników) z poleceń użytkownika — dla ping, Resolve-DnsName….</summary>
+        private readonly HashSet<string> _userHosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private static readonly Regex HostToken = new Regex(@"(?<![\w.-])[a-z0-9](?:[a-z0-9_-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9_-]*[a-z0-9])?)*(?![\w-])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
         /// <summary>Znane adresy w kolejności poznania (do podpowiedzi po odmowie: „te możesz otworzyć”).</summary>
         private readonly List<string> _knownOrder = new List<string>();
         private readonly object _gate = new object();
@@ -138,7 +142,7 @@ namespace LokalneAI.Harness.Tools
         public SafetyGuard(SafetyOptions options = null, IEnumerable<string> skillFolders = null)
         {
             _options = options ?? new SafetyOptions();
-            _scope = SafetyScope.Create(_options, skillFolders, IsKnownUrl);
+            _scope = SafetyScope.Create(_options, skillFolders, IsKnownUrl, IsUserHost);
         }
 
         /// <summary>
@@ -182,6 +186,33 @@ namespace LokalneAI.Harness.Tools
                         _userDomains.Add(domain);
                     }
                 }
+
+                foreach (Match match in HostToken.Matches(text))
+                {
+                    if (match.Length >= 2 && match.Length <= 253 && _userHosts.Count < 20000)
+                    {
+                        _userHosts.Add(match.Value);
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// Czy tę nazwę komputera albo adres wpisał użytkownik (dokładnie, bez względu na wielkość liter, z „www.” albo bez). Tylko takie
+        /// nazwy idą do ping, Resolve-DnsName, Test-Connection… bez pytania — nazwa złożona przez model mogłaby wynieść dane przez DNS.
+        /// </summary>
+        internal bool IsUserHost(string host)
+        {
+            var name = (host ?? "").Trim().Trim('[', ']').TrimEnd('.');
+            if (name.Length == 0)
+            {
+                return false;
+            }
+
+            lock (_gate)
+            {
+                return _userHosts.Contains(name) || _userHosts.Contains("www." + name)
+                       || name.StartsWith("www.", StringComparison.OrdinalIgnoreCase) && _userHosts.Contains(name.Substring(4));
             }
         }
 
@@ -299,8 +330,35 @@ namespace LokalneAI.Harness.Tools
                 return SafetyVerdict.Allowed;
             }
 
-            var scope = _scope.With(string.IsNullOrWhiteSpace(workingFolder) ? _options.WorkingFolder : workingFolder, internet,
-                SafetyRules.IsUntrustedCloud(ModelCloud));
+            var folder = string.IsNullOrWhiteSpace(workingFolder) ? _options.WorkingFolder : workingFolder;
+            var untrusted = SafetyRules.IsUntrustedCloud(ModelCloud);
+            var verdict = Evaluate(call, _scope.With(folder, internet, untrusted));
+            if (!untrusted && verdict.Kind != SafetyVerdictKind.Block && !TouchedPrivateData)
+            {
+                // Model lokalny albo Claude może czytać dane samego Amadeusza, ale wtedy historia tej rozmowy nie może już pójść do Gemini
+                // ani GPT. Te same zasady co dla nich: jeśli zablokowałyby to wywołanie, sięga ono do danych prywatnych.
+                try
+                {
+                    TouchedPrivateData = Evaluate(call, _scope.With(folder, internet, true)).Kind == SafetyVerdictKind.Block;
+                }
+                catch (Exception e) when (!(e is OperationCanceledException))
+                {
+                    TouchedPrivateData = true; // nie da się sprawdzić — ostrożnie
+                }
+            }
+
+            return verdict;
+        }
+
+        /// <summary>
+        /// Czy w tej sesji wywołanie narzędzia (przepuszczone dla modelu lokalnego albo zaufanego dostawcy) sięgało do prywatnych danych
+        /// Amadeusza (<see cref="SafetyOptions.PrivateFolders"/>, foldery <c>.amadeusz</c>) — wtedy historia rozmowy idzie już tylko do
+        /// modeli lokalnych i zaufanych dostawców (<see cref="Session.HarnessSession.HistoryCloudProviders"/>).
+        /// </summary>
+        internal bool TouchedPrivateData { get; private set; }
+
+        private SafetyVerdict Evaluate(ToolCall call, SafetyScope scope)
+        {
             SafetyVerdict verdict = SafetyVerdict.Allowed;
             switch (call.Name)
             {
@@ -311,7 +369,23 @@ namespace LokalneAI.Harness.Tools
                     verdict = SafetyRules.CheckProgram(call.GetString("program"), call.GetString("argumenty"), scope);
                     break;
                 case "zapisz_plik":
-                    verdict = SafetyRules.CheckWrittenFile(call.GetString("sciezka"), call.GetString("tresc"), scope);
+                {
+                    // Wykonawca zapisuje treść po EscapedNewlines.Fix („\n” od modelu → nowe linie): oceniamy dokładnie to, co trafi do pliku,
+                    // i surowy tekst też (skrypt w jednej linii z „\nschtasks …” wyglądał dla zasad na jedno niewinne polecenie).
+                    var raw = call.GetString("tresc");
+                    verdict = SafetyRules.CheckWrittenFile(call.GetString("sciezka"), raw, scope);
+                    var written = raw == null ? null : EscapedNewlines.Fix(raw, out _).Replace("\r\n", "\n");
+                    if (verdict.Kind != SafetyVerdictKind.Block && !string.Equals(written, raw, StringComparison.Ordinal))
+                    {
+                        verdict = SafetyVerdict.Stricter(verdict, SafetyRules.CheckWrittenFile(call.GetString("sciezka"), written, scope));
+                    }
+
+                    break;
+                }
+
+                case "office_otworz":
+                    // Otwarcie domyślnym programem to uruchomienie programu — ta sama lista dokumentów co w „uruchom”, bez względu na narzedzia.json.
+                    verdict = SafetyRules.CheckOpenDocument(call.GetString("sciezka"));
                     break;
             }
 
@@ -384,9 +458,11 @@ namespace LokalneAI.Harness.Tools
             var verdict = SafetyVerdict.Allowed;
             // OCR z zapisz_txt zapisuje plik .txt obok źródła, choć samo narzędzie „czyta”.
             var writes = call.Definition.Mutates || call.GetBool("zapisz_txt") == true;
+            // Zapytanie SQL (zapytanie_sql w umiejętności cde) ma pole „cel” — opis, po co jest zapytanie, a nie ścieżkę docelową jak w kopiuj.
+            var sqlPurpose = !writes && call.GetString("sql") != null && !call.Arguments.TryGetProperty("zrodlo", out _);
             foreach (var property in call.Arguments.EnumerateObject())
             {
-                if (!PathParameters.Contains(property.Name))
+                if (!PathParameters.Contains(property.Name) || sqlPurpose && property.Name == "cel")
                 {
                     continue;
                 }
@@ -396,6 +472,11 @@ namespace LokalneAI.Harness.Tools
                     if (string.IsNullOrWhiteSpace(value) || value.IndexOf("://", StringComparison.Ordinal) >= 0)
                     {
                         continue;
+                    }
+
+                    if (SafetyRules.IsDevicePath(value) || SafetyRules.IsDevicePath(PowerShellPolicy.ExpandEnvironment(value.Trim().Trim('"', '\''))))
+                    {
+                        return SafetyVerdict.Block(SafetyRules.Self, "ścieżka urządzenia „" + Text.Shorten(value, 80) + "” (\\\\?\\ albo \\\\.\\) omija sprawdzanie folderów — podaj zwykłą ścieżkę.");
                     }
 
                     var full = scope.Resolve(value);
@@ -527,8 +608,12 @@ namespace LokalneAI.Harness.Tools
 
         public Func<string, bool> IsKnownUrl { get; private set; }
 
+        /// <summary>Czy nazwę komputera albo adres wpisał użytkownik (<see cref="SafetyGuard.IsUserHost"/>).</summary>
+        public Func<string, bool> IsUserHost { get; private set; } = _ => false;
+
         public SafetyScope With(string workingFolder, bool internet, bool untrustedCloud = false) => new SafetyScope
         {
+            IsUserHost = IsUserHost,
             Protected = Protected,
             SystemProtected = SystemProtected,
             Secrets = Secrets,
@@ -547,9 +632,9 @@ namespace LokalneAI.Harness.Tools
             => Create(new SafetyOptions { ProtectedFolders = (protectedFolders ?? Enumerable.Empty<string>()).ToList() }, null, isKnownUrl ?? (_ => false))
                 .With(workingFolder, internet);
 
-        public static SafetyScope Create(SafetyOptions options, IEnumerable<string> skillFolders, Func<string, bool> isKnownUrl)
+        public static SafetyScope Create(SafetyOptions options, IEnumerable<string> skillFolders, Func<string, bool> isKnownUrl, Func<string, bool> isUserHost = null)
         {
-            var scope = new SafetyScope { IsKnownUrl = isKnownUrl ?? (_ => false), WorkingFolder = options.WorkingFolder };
+            var scope = new SafetyScope { IsKnownUrl = isKnownUrl ?? (_ => false), IsUserHost = isUserHost ?? (_ => false), WorkingFolder = options.WorkingFolder };
             string Folder(Environment.SpecialFolder folder) => Environment.GetFolderPath(folder);
             var appData = Folder(Environment.SpecialFolder.ApplicationData);
             var localAppData = Folder(Environment.SpecialFolder.LocalApplicationData);
@@ -559,7 +644,8 @@ namespace LokalneAI.Harness.Tools
             {
                 Combine(appData, "LokalneAI"),
                 Combine(localAppData, "LokalneAI"),
-                Combine(localAppData, "Programs", "LokalneAI"),
+                Combine(localAppData, "Programs", "LokalneAI"),                     // instalacje do wersji 0.9.0
+                Combine(Folder(Environment.SpecialFolder.ProgramFiles), "Amadeusz"),  // instalacja od 2026-11-27 (Program Files)
                 AppDomain.CurrentDomain.BaseDirectory,
             };
             var systemFolders = new List<string>
@@ -726,7 +812,15 @@ namespace LokalneAI.Harness.Tools
                 }
 
                 var basePath = string.IsNullOrWhiteSpace(WorkingFolder) ? Environment.CurrentDirectory : WorkingFolder;
-                var full = Path.GetFullPath(Path.IsPathRooted(text) ? text : Path.Combine(basePath, text));
+                var combined = Path.IsPathRooted(text) ? text : Path.Combine(basePath, text);
+                if (FolderAccess.IsNetworkPath(combined))
+                {
+                    // Ścieżka do innego komputera: tylko po napisie. Path.GetFullPath i rozwijanie nazw 8.3 sięgają na dysk, a wtedy Windows
+                    // loguje się na wskazanym serwerze kontem użytkownika — przed zgodą nie wolno (audyt 2026-11-27, PLIKI-1).
+                    return FolderAccess.NormalizeNetwork(combined);
+                }
+
+                var full = Path.GetFullPath(combined);
                 return LongName(full);
             }
             catch (Exception e) when (e is ArgumentException || e is NotSupportedException || e is PathTooLongException || e is IOException

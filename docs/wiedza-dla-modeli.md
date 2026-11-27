@@ -23,7 +23,11 @@ Amadeusz (to repozytorium)
    └─ wiedza\
       ├─ CZYTAJ.md        co tu wkładać (model tego nie widzi)
       ├─ *.md             wiedza ogólna biura dla tego profilu (w gicie)
-      └─ zrodla\          pobrane automatycznie z repozytoriów; poza gitem, NIE EDYTOWAĆ
+      └─ zrodla\          (tylko biblioteka bez folderu użytkownika) pobrane z repozytoriów; poza gitem, NIE EDYTOWAĆ
+
+%LOCALAPPDATA%\LokalneAI\wiedza\<profil>\   wiedza użytkownika do umiejętności (okno Amadeusza)
+├─ *.md, *.txt            własne notatki użytkownika — folder umiejętności z instalatora jest tylko do odczytu
+└─ zrodla\                pobrane automatycznie z repozytoriów (zrodla.json); NIE EDYTOWAĆ
 ```
 
 | Wiedza | Gdzie | Kto aktualizuje |

@@ -186,6 +186,21 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>
+    /// „Wylosuj hasło”: mocne, czytelne hasło gościa trafia do pola i jest pokazane raz do skopiowania (żeby przekazać je kolegom).
+    /// Zapisuje dopiero „Zapisz hasło” — samo wylosowanie niczego nie zmienia.
+    /// </summary>
+    private void GenerateGuestPassword_Click(object sender, RoutedEventArgs e)
+    {
+        var password = NetworkViewModel.GenerateGuestPassword();
+        GuestPasswordBox.Password = password;
+        TextPrompt.ShowSecret(this, "Hasło dla gości",
+            "Wylosowane hasło jest już w polu. Skopiuj je i przekaż tym, którzy mają liczyć na tym komputerze (wpisują je u siebie: "
+            + "Ustawienia → Menedżer poświadczeń, typ „Amadeusz”, adres = " + Environment.MachineName + "). Okno pokazuje je tylko raz; "
+            + "po zamknięciu kliknij „Zapisz hasło”.",
+            password);
+    }
+
     /// <summary>„Usuń hasło”: bez hasła brama nie wpuszcza nikogo, więc udostępnianie też się wyłącza.</summary>
     private async void RemoveGuestPassword_Click(object sender, RoutedEventArgs e)
     {

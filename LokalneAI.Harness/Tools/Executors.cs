@@ -55,12 +55,34 @@ namespace LokalneAI.Harness.Tools
             _fallback = fallback;
         }
 
-        /// <summary>Kieruje narzędzie o tej nazwie do wykonawcy. Zwraca ten sam rozdzielacz, więc wywołania można łączyć.</summary>
+        /// <summary>
+        /// Kieruje narzędzie o tej nazwie do wykonawcy. Zwraca ten sam rozdzielacz, więc wywołania można łączyć.
+        /// Druga trasa dla tej samej nazwy zastępuje pierwszą — przy łączeniu profili użyj <see cref="RouteIfFree"/>.
+        /// </summary>
         public RoutingExecutor Route(string toolName, IToolExecutor executor)
         {
             _routes[toolName] = executor;
             return this;
         }
+
+        /// <summary>
+        /// Kieruje narzędzie do wykonawcy tylko, gdy ta nazwa nie ma jeszcze trasy; zwraca, czy trasę dodano. Przy kilku profilach
+        /// naraz (<see cref="Profiles.HarnessProfile.Combine"/>: przy tej samej nazwie wygrywa definicja z pierwszego profilu) wołaj
+        /// w kolejności profili — polecenie dostanie wtedy wykonawcę tego samego profilu, z którego jest jego definicja.
+        /// </summary>
+        public bool RouteIfFree(string toolName, IToolExecutor executor)
+        {
+            if (_routes.ContainsKey(toolName))
+            {
+                return false;
+            }
+
+            _routes[toolName] = executor;
+            return true;
+        }
+
+        /// <summary>Czy narzędzie o tej nazwie ma już własną trasę.</summary>
+        public bool HasRoute(string toolName) => toolName != null && _routes.ContainsKey(toolName);
 
         /// <inheritdoc/>
         public Task<ToolResult> ExecuteAsync(ToolCall call, CancellationToken cancellationToken)

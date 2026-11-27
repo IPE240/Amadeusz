@@ -19,12 +19,22 @@ internal static class SafetyLog
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LokalneAI", "bezpieczenstwo.log");
 
     public static void Write(SafetyVerdict verdict, string? tool, string? arguments)
+        => Append(verdict.Category, verdict.Reason, tool, arguments);
+
+    /// <summary>
+    /// Wpis programu, nie strażnika poleceń — np. policjant od gita znalazł <c>.git</c> w folderze umiejętności
+    /// (<paramref name="details"/>: ścieżki). Ten sam plik i format; pole „narzedzie” puste.
+    /// </summary>
+    public static void WriteNote(string category, string reason, string? details)
+        => Append(category, reason, null, details);
+
+    private static void Append(string? category, string? reason, string? tool, string? arguments)
     {
         var line = JsonSerializer.Serialize(new
         {
             czas = DateTimeOffset.Now.ToString("yyyy-MM-dd HH:mm:ss"),
-            kategoria = verdict.Category,
-            powod = verdict.Reason,
+            kategoria = category,
+            powod = reason,
             narzedzie = tool,
             argumenty = arguments is { Length: > 600 } ? arguments[..600] + "…" : arguments,
         }, Json);

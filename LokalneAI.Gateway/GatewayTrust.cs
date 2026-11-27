@@ -6,12 +6,13 @@ using System.Security.Cryptography.X509Certificates;
 namespace LokalneAI.Gateway;
 
 /// <summary>
-/// Klient bram innych komputerów: szyfrowane połączenie (HTTPS) z przypiętym certyfikatem i hasło gościa.
+/// Klient bram innych komputerów: szyfrowane połączenie (HTTPS, tylko TLS 1.2 i 1.3) z przypiętym certyfikatem i hasło gościa.
 /// <list type="bullet">
-/// <item><b>Certyfikat:</b> przy pierwszym połączeniu z adresem (np. <c>pc-ods12:11435</c>) zapamiętuje odcisk SHA-256
-/// jego certyfikatu (<see cref="GatewayCertificate"/>), przy następnych odrzuca połączenie z innym odciskiem — zanim
-/// cokolwiek, także hasło, wyjdzie z tego komputera. Zmianę (np. po przeinstalowaniu tamtego komputera) użytkownik
-/// zatwierdza świadomie (<see cref="Accept"/>).</item>
+/// <item><b>Certyfikat:</b> połączenie z adresem (np. <c>pc-ods12:11435</c>) przechodzi tylko z certyfikatem o zapamiętanym
+/// odcisku SHA-256 (<see cref="GatewayCertificate"/>); inny odcisk = połączenie przerwane, zanim cokolwiek, także hasło, wyjdzie
+/// z tego komputera. Pierwszy odcisk adresu: domyślnie zapamiętywany przy pierwszym połączeniu; z <c>pinOnFirstContact: false</c>
+/// (okno Amadeusza, decyzja z 2026-11-27) — nigdy sam: adres bez odcisku jest odrzucany jak zmieniony, dopóki użytkownik nie
+/// porówna odcisku z tamtym komputerem i nie potwierdzi go (<see cref="Accept"/>). Tak samo zmianę certyfikatu.</item>
 /// <item><b>Hasło gościa:</b> każde zapytanie HTTPS dostaje nagłówek <see cref="GatewayHeaders.Password"/> z hasłem
 /// tamtego komputera (z <c>passwordFor</c>, np. z Menedżera poświadczeń). Po zwykłym HTTP hasło nie idzie nigdy.</item>
 /// </list>
@@ -19,6 +20,13 @@ namespace LokalneAI.Gateway;
 /// </summary>
 public sealed class GatewayTrust
 {
+    /// <summary>
+    /// Wersje TLS po obu stronach (brama i klient): 1.2 i 1.3. Szyfry wybiera Windows (SChannel); z certyfikatem ECDSA P-256 to
+    /// AES-GCM, liczone sprzętowo przez procesor (AES-NI), więc szyfrowanie nie spowalnia liczenia.
+    /// </summary>
+    public const System.Security.Authentication.SslProtocols TlsProtocols
+        = System.Security.Authentication.SslProtocols.Tls12 | System.Security.Authentication.SslProtocols.Tls13;
+
     private readonly Func<string, string?> _getPin;
     private readonly Action<string, string?> _setPin;
     private readonly Func<Uri, string?> _passwordFor;
@@ -33,10 +41,14 @@ public sealed class GatewayTrust
     /// <summary>
     /// <paramref name="getPin"/> i <paramref name="setPin"/>: gdzie trzymać odciski (klucz = <c>host:port</c> małymi literami,
     /// wartość null = zapomnij); null = tylko w pamięci. <paramref name="passwordFor"/>: hasło gościa dla adresu bramy; null = bez hasła.
+    /// <paramref name="pinOnFirstContact"/>: true = pierwszy certyfikat adresu zapamiętywany sam (testy, kontrola bez klikania);
+    /// false = adres bez zapamiętanego odcisku jest odrzucany, dopóki ktoś nie wywoła <see cref="Accept"/> (okno Amadeusza).
     /// Funkcje są wołane z wątków w tle.
     /// </summary>
-    public GatewayTrust(Func<string, string?>? getPin = null, Action<string, string?>? setPin = null, Func<Uri, string?>? passwordFor = null)
+    public GatewayTrust(Func<string, string?>? getPin = null, Action<string, string?>? setPin = null, Func<Uri, string?>? passwordFor = null,
+        bool pinOnFirstContact = true)
     {
+        PinsOnFirstContact = pinOnFirstContact;
         _getPin = getPin ?? (key => _memoryPins.TryGetValue(key, out var pin) ? pin : null);
         _setPin = setPin ?? ((key, pin) =>
         {
@@ -51,6 +63,9 @@ public sealed class GatewayTrust
         });
         _passwordFor = passwordFor ?? (_ => null);
     }
+
+    /// <summary>Pierwszy certyfikat adresu jest zapamiętywany sam (false = tylko po <see cref="Accept"/>).</summary>
+    public bool PinsOnFirstContact { get; }
 
     /// <summary>Klucz odcisku dla adresu: <c>host:port</c> małymi literami.</summary>
     public static string Key(Uri uri)
@@ -88,7 +103,10 @@ public sealed class GatewayTrust
             AllowAutoRedirect = false, // przekierowanie niosłoby treść i hasło gościa pod inny adres
             ConnectTimeout = TimeSpan.FromSeconds(5),
             PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+            // Krócej niż brama trzyma bezczynne połączenie (30 s) — klient zamyka pierwszy, bez wyścigu o zamknięte połączenie.
+            PooledConnectionIdleTimeout = TimeSpan.FromSeconds(15),
         };
+        sockets.SslOptions.EnabledSslProtocols = TlsProtocols;
         sockets.SslOptions.RemoteCertificateValidationCallback = (_, certificate, _, _) => Validate(uri, certificate);
         return sockets;
     }
@@ -143,6 +161,14 @@ public sealed class GatewayTrust
         var fingerprint = GatewayCertificate.Fingerprint(certificate);
         _seen[key] = fingerprint;
         var pin = _getPin(key);
+        if (pin is null && !PinsOnFirstContact)
+        {
+            _problems[key] = $"{uri.Host} nie jest jeszcze potwierdzony: odcisk jego certyfikatu ({Short(fingerprint)}…) nikt nie porównał "
+                + "z tamtym komputerem. Połączenie przerwane, ani zapytanie, ani hasło nie zostały wysłane. W Ustawieniach → Gdzie liczyć "
+                + "zaznacz przy nim „licz” albo wybierz go jako główny — program pokaże pełny odcisk do porównania z jego Ustawieniami → Udostępnianie.";
+            return false;
+        }
+
         if (pin is null)
         {
             _setPin(key, fingerprint);
@@ -159,8 +185,8 @@ public sealed class GatewayTrust
 
         _problems[key] = $"Certyfikat {uri.Host} jest inny niż przy pierwszym połączeniu "
             + $"(był {Short(pin)}…, jest {Short(fingerprint)}…). Połączenie przerwane, hasło nie zostało wysłane. "
-            + "Jeśli na tamtym komputerze przeinstalowano Amadeusza albo system, porównaj odcisk z jego Ustawieniami → Udostępnianie "
-            + "i wybierz ten komputer jeszcze raz jako główny w Ustawieniach → Gdzie liczyć, żeby zaufać nowemu.";
+            + "Jeśli na tamtym komputerze przeinstalowano Amadeusza albo system, w Ustawieniach → Gdzie liczyć zaznacz go jeszcze raz "
+            + "(„licz” albo „główny”) i porównaj pełny odcisk z jego Ustawieniami → Udostępnianie, żeby zaufać nowemu.";
         return false;
     }
 
@@ -234,6 +260,35 @@ public sealed class GatewayTrust
 
             base.Dispose(disposing);
         }
+    }
+}
+
+/// <summary>Hasło gościa do wylosowania (Ustawienia → Udostępnianie → „Wylosuj hasło”).</summary>
+public static class GuestPasswordGenerator
+{
+    /// <summary>Litery i cyfry bez łatwych do pomylenia (0/o/O, 1/i/l/I): 55 znaków, każdy równie prawdopodobny.</summary>
+    public const string Alphabet = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+    /// <summary>
+    /// Losuje hasło gościa: <paramref name="length"/> znaków z <see cref="Alphabet"/> (domyślnie 20, ok. 115 bitów) w grupach po 4
+    /// rozdzielonych myślnikiem, np. <c>k7Rm-2xPq-Tz9a-Hb4n-Wc3s</c> — łatwe do przepisania, trudne do zgadnięcia. Losowanie
+    /// kryptograficzne (<see cref="System.Security.Cryptography.RandomNumberGenerator"/>).
+    /// </summary>
+    public static string Generate(int length = 20)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(length, 8);
+        var text = new System.Text.StringBuilder(length + length / 4);
+        for (var i = 0; i < length; i++)
+        {
+            if (i > 0 && i % 4 == 0)
+            {
+                text.Append('-');
+            }
+
+            text.Append(Alphabet[System.Security.Cryptography.RandomNumberGenerator.GetInt32(Alphabet.Length)]);
+        }
+
+        return text.ToString();
     }
 }
 

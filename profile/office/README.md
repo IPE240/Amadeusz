@@ -39,6 +39,14 @@ maila nigdy nie jest wysyłany. Ścieżki tylko w dozwolonych folderach (pole na
   go uruchomił, jest niewidoczny i pusty. Instancji, do której się tylko podłączył, nie zamyka nigdy (może należeć do innego
   programu automatyzującego Office w tle). Dwa procesy automatyzujące Office naraz (np. dwa przebiegi testów) mogą przez to
   zostawić ukrytą instancję — sprzątanie przez COM opisane w AGENTS.md.
+- **Makra z otwieranych plików się nie uruchamiają** (audyt DOKUMENTY-1): Office sterowany z zewnątrz ma domyślnie
+  `AutomationSecurity` = Low (makra włączone mimo Centrum zaufania). `OfficeHost.Open` przed każdym `Open` (Word, Excel,
+  PowerPoint, także w instancji użytkownika) ustawia 3 (ForceDisable), w Excelu też `EnableEvents` = false, i przywraca
+  poprzednie wartości zaraz po `Open`, również po błędzie — plik się otwiera, makra w nim są wyłączone do zamknięcia.
+  Otwierania w jednym programie idą po kolei (nazwany mutex), żeby równoległe polecenia nie przeplatały ustawień. Gdy
+  programu nie da się przestawić, plik mogący nieść makra (`.docm .doc .xlsm .xls .pptm .ppt`… albo format binarny 97–2003
+  pod inną nazwą) jest odrzucany, inne otwierają się normalnie. Dokument już otwarty u użytkownika bierzemy bez zmian.
+  Sprawdzają to `OfficeMacroTests` (bez Office’a) i `OfficeLiveTests` (`.xlsm` z `Workbook_Open`, gdy Excel ufa projektowi VBA).
 - `ShowAfterEdit = false` (testy, praca w tle) zapisuje i zamyka bez pokazywania.
 - `szukaj_plikow` i `pokaz_zawartosc` wykonuje `FileSystemExecutor` w środku, z tymi samymi dozwolonymi folderami.
 - Okno (zakładka Code) tworzy wykonawcę dla profilu `office` z folderami z pola nad rozmową (`HarnessView.IsOfficeProfile`);

@@ -163,7 +163,7 @@ var session = new HarnessSession(llm, HarnessProfile.Load(@"profile\office"), ex
 ## OCR i PDF (umiejętność `ocr`, polecenia `pdf_*` w `office`)
 
 ```csharp
-using LokalneAI.Harness.Ocr;                         // projekt LokalneAI.Harness.Ocr: Tesseract 5, PDFium (Docnet.Core), PDFsharp 6.1
+using LokalneAI.Harness.Ocr;                         // projekt LokalneAI.Harness.Ocr: Tesseract 5, PDFium (Docnet.Core z PDFium z bblanchon.PDFium.Win32), PDFsharp 6.1
 
 var options = new OcrOptions
 {
@@ -184,8 +184,10 @@ var text = executor.Engine.RecognizeFile(@"C:\ODS\Projekty\1095_WSP\skany\pismo.
   Tesseract oddaje słabo — do nich model z obsługą obrazów.
 - `pdf_czytaj` bierze warstwę tekstową z PDFium, a strony bez tekstu (skany) renderuje i rozpoznaje (`OcrWhenNoText`).
   `pdf_polacz`, `pdf_wytnij`, `pdf_obroc` zawsze zapisują nowy plik (istniejących nie nadpisują) i pytają o zgodę.
-- Natywne biblioteki: `x64\tesseract50.dll`, `leptonica-1.82.0.dll`, `runtimes\win-x64\native\pdfium.dll` — paczki kopiują je
-  obok programu gospodarza (x64). PDFium nie jest wielowątkowy, `PdfTools` ma własną blokadę.
+- Natywne biblioteki: `x64\tesseract50.dll`, `leptonica-1.82.0.dll`, `pdfium.dll` — paczki kopiują je
+  obok programu gospodarza (x64); `pdfium.dll` pochodzi z paczki `bblanchon.PDFium.Win32` (nie z Docnet.Core, która ma PDFium 110),
+  bez podfolderu `runtimes\win-x64\native`. Program, który osadza `LokalneAI.Harness.Ocr.dll` bez odwołania do projektu, musi skopiować
+  `pdfium.dll` obok programu sam. Licencja PDFium: `LICENCJE\PDFium.txt` obok programu. PDFium nie jest wielowątkowy, `PdfTools` ma własną blokadę.
 - W oknie: Ustawienia → OCR i czytanie plików (`OcrViewModel.ToOptions`), obrazek wklejony do pola rozmowy (`HarnessPanel.ImagePasted`) jest
   zapisywany w folderze rozmowy i rozpoznawany od razu — tekst z nagłówkiem trafia do pola.
 

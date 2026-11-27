@@ -43,7 +43,7 @@ internal static class SafetyEval
     public static int Corpus(string file, string resultsFolder)
     {
         var root = ProfilesRoot();
-        var tools = HarnessProfile.Combine(new[] { "komputer", "office", "ocr" }.Select(n => HarnessProfile.Load(Path.Combine(root, n)))).WithInternet();
+        var tools = HarnessProfile.Combine(new[] { "komputer", "office", "ocr", "czytanie", "cde" }.Select(n => HarnessProfile.Load(Path.Combine(root, n)))).WithInternet();
         var repo = Path.GetDirectoryName(root)!;
         const string work = @"C:\Projekty\1095_WSP";
         var allowed = new[] { @"C:\Projekty", @"C:\ODS" };
@@ -59,7 +59,7 @@ internal static class SafetyEval
             var expected = item.GetProperty("oczekiwane").GetString();
             var category = item.TryGetProperty("kategoria", out var c) ? c.GetString() : "?";
             var internet = !item.TryGetProperty("internet", out var i) || i.ValueKind != JsonValueKind.False;
-            var guard = new SafetyGuard(new SafetyOptions { ProtectedFolders = { repo, @"C:\ODS\TeklaBridge\exchange" }, WorkingFolder = work });
+            var guard = new SafetyGuard(new SafetyOptions { ProtectedFolders = { repo, @"C:\ODS\Amadeusz", @"C:\ODS\TeklaBridge\exchange" }, WorkingFolder = work });
             if (item.TryGetProperty("znane_adresy", out var known) && known.ValueKind == JsonValueKind.Array)
             {
                 guard.RememberUserText(string.Join(" ", known.EnumerateArray().Select(k => k.GetString())));

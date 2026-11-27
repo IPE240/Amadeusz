@@ -50,7 +50,7 @@ wszystko inne (dwu, R9b, kalenica, tandem, spoiny) zostaje A′. Odcinek pręta 
 (MES-G07 = A, MES-G10 = B, 2026-10-31). Sztywność połączeń doczołowych jako sprężyny za flagą (S1, `mes/sztywnosc/`). Model
 z „patyczaka” (MOR1A 3.4): pliki bez śrub i spoin dostają połączenia z dowodu geometrycznego (`kind='geom'`). Równoległe płatwie
 na zakład bardzo blisko siebie: kod za flagą (Q-319). Kryteria oglądu A′ i PR-5 przyjęte 31.10. Bramka mechanizmu przed Robotem
-(< 1 s, numpy, ze skupiskami i elementami IFC w oknie). Pułapki: handbook/pitfalls/mes_model_obliczeniowy.md.
+(< 1 s, numpy, ze skupiskami i elementami IFC w oknie).
 
 ## Schemat static: neutralny model obliczeniowy (IR), zasady twarde, tabele, API, rewizje, łuki
 `static.*` to autorski, neutralny model obliczeniowy (Etapy 1–3 kompletne 2026-07-05). Zasady twarde: SI wewnątrz (m, N, Pa,

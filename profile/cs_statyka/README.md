@@ -12,9 +12,13 @@ z analitycznym, wyniki statyki 3D. Solverem jest RFEM (umiejętność `rfem`) al
 | `karta.md` | ściąga: granica, model MES (role, węzły, flagi), static i magazyn, śnieg i obudowa, porównanie modeli, wyniki 3D, mapa „pytanie → plik” |
 | `przyklady.jsonl` | 10 przykładów (9 wyszukiwań, 1 odmowa liczenia) |
 | `testy.jsonl` | 6 testów CS01–CS06 |
-| `zrodla.json` | 18 wzorców: glossary/obliczenia, obciazenia, obudowa, pitfalls/mes_model_obliczeniowy, 3 wykłady, 5 planów i raportów, help obciążeń, README mes, static, loads, model_compare, results3d |
+| `zrodla.json` | 15 wzorców: glossary/obliczenia, obciazenia, obudowa, 3 wykłady, 3 plany łuków (MES, obudowa, solwer), help obciążeń, README mes, static, loads, model_compare, results3d |
 | `wiedza/model_obliczeniowy_cs.md` | 10 sekcji streszczenia w gicie |
 
 ## Uwagi
 - `src/features/mes/README.md` ma 144 KB, `results3d/README.md` 226 KB: wyszukiwarka dzieli sekcje powyżej 1500 znaków, model widzi 900 znaków fragmentu, dlatego karta i notatka mówią, w którym paragrafie doczytać.
 - Plany łuków (MES, obudowa, solwer) są wyjątkiem od zasady „bez docs/plans”: zawierają reguły R- i odpowiedzi użytkownika, o które padają pytania.
+- Od 2026-11-27 (audyt bezpieczeństwa, UM-WIEDZA-B-7) nie są pobierane: pułapki `mes_model_obliczeniowy.md` (notatki
+  programistyczne dla AI), `RAPORT_SOLWERY_MKK_OPTIMAFEA` i `PYTANIA_WYNIKI_3D` (formularz pytań z hipotezami, nie ustalenia).
+  `src/features/loads/README.md` zostaje, choć w przykładzie testu ma adres lokalnej bazy CS z hasłem — do poprawienia
+  w repozytorium CS.

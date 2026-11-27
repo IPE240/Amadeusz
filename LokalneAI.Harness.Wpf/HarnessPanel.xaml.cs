@@ -279,9 +279,25 @@ namespace LokalneAI.Harness.Wpf
         /// <paramref name="shownText"/>: co pokazać we wpisie użytkownika, gdy model dostaje więcej (np. polecenie bez doklejonego
         /// opisu tablicy); <paramref name="shownDetail"/>: szary dopisek pod nim. Null = pokazuje cały <paramref name="text"/>.
         /// </summary>
-        public async Task<TurnResult> SendAsync(string text, System.Collections.Generic.IReadOnlyList<byte[]> images, string shownText = null, string shownDetail = null)
+        public Task<TurnResult> SendAsync(string text, System.Collections.Generic.IReadOnlyList<byte[]> images, string shownText = null, string shownDetail = null)
         {
-            if (string.IsNullOrWhiteSpace(text) || _cts != null)
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                return Task.FromResult<TurnResult>(null);
+            }
+
+            // Bloki wklejonych obrazków (OCR) w tekście to dołączone dane, nie polecenie użytkownika (TurnInput.FromText).
+            return SendAsync(TurnInput.FromText(text, images), shownText ?? text, shownDetail);
+        }
+
+        /// <summary>
+        /// Wysyła polecenie z dołączonymi danymi (<see cref="TurnInput"/>: polecenie wpisane przez użytkownika osobno od danych, których
+        /// nie pisał — np. opis tablicy). <paramref name="shownText"/>: co pokazać we wpisie użytkownika (null = <see cref="TurnInput.Command"/>);
+        /// <paramref name="shownDetail"/>: szary dopisek pod nim.
+        /// </summary>
+        public async Task<TurnResult> SendAsync(TurnInput input, string shownText = null, string shownDetail = null)
+        {
+            if (input == null || (string.IsNullOrWhiteSpace(input.Command) && !input.HasAttachments) || _cts != null)
             {
                 return null;
             }
@@ -291,11 +307,18 @@ namespace LokalneAI.Harness.Wpf
                 return null;
             }
 
+            var images = input.Images;
+            var text = string.IsNullOrWhiteSpace(shownText) ? (input.Command ?? "") : shownText;
+            if (shownDetail == null && input.HasAttachments)
+            {
+                shownDetail = "Tekst z wklejonego obrazka model dostaje jako dane, nie jako polecenie (adresy z niego nie są od użytkownika).";
+            }
+
             var typing = _pendingTyping;
             _pendingTyping = null;
             var imagesNote = images == null || images.Count == 0 ? null
                 : "Obrazy dla modelu: " + images.Count + " (model je widzi; tekst z OCR, jeśli był, jest w poleceniu).";
-            _turnUser = new PanelEntry(PanelEntryKind.User, (shownText ?? text).Trim())
+            _turnUser = new PanelEntry(PanelEntryKind.User, text.Trim())
             {
                 Metrics = typing.HasValue ? "pisanie pytania: " + TokenText.Time(typing.Value) : null,
                 Detail = shownDetail == null ? imagesNote : imagesNote == null ? shownDetail : shownDetail + "\n" + imagesNote,
@@ -309,7 +332,7 @@ namespace LokalneAI.Harness.Wpf
             _cts = new CancellationTokenSource();
             try
             {
-                turn = await _session.SendAsync(text, images, _cts.Token);
+                turn = await _session.SendAsync(input, _cts.Token);
                 if (turn.Kind == TurnKind.Failed)
                 {
                     _entries.Add(new PanelEntry(PanelEntryKind.Error, turn.Text));

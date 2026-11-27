@@ -22,18 +22,18 @@ do modelu przez bramę, podpięcie programu, umiejętność bez klikania, odczyt
 | `LokalneAI.Harness.Wpf` | panel rozmowy `HarnessPanel` (net48 i net10.0-windows): wpisy „Krok N” (`ShowModelSteps`), kafelki podagentów nad polem polecenia (`AgentTile`, „Przerwij”) i wpis `Agent` z przebiegiem jako drzewo (`PanelEntry.Children`); wklejony obrazek do modelu (`ImagesForModel`, miniatury nad polem, `ClipboardImages`) |
 | `LokalneAI.Harness.Postgres` | SQL tylko do odczytu dla profilu `cde` (Npgsql 8) |
 | `LokalneAI.Harness.Office` | Word, Excel, Outlook i PowerPoint dla profilu `office` przez COM zainstalowanego Microsoft 365 (późne wiązanie, bez paczek Interop; `OfficeExecutor`, `OfficeOptions`) |
-| `LokalneAI.Harness.Ocr` | OCR skryptem (Tesseract 5, dane tessdata_fast pobierane do `%LOCALAPPDATA%\LokalneAI\tessdata`) i PDF (PDFium przez Docnet.Core: tekst i render stron; PDFsharp 6.1 MIT: scalanie, wycinanie, obrót) dla umiejętności `ocr`, `czytanie` (Word, PDF i obrazy → Markdown bez AI: `DocumentConverter`, narzędzia `czytaj_dokument`, `dokument_do_md`) i poleceń `pdf_*` w `office`; `OcrExecutor`, `OcrEngine`, `OcrOptions`, `PdfTools`, `OcrLanguages` |
+| `LokalneAI.Harness.Ocr` | OCR skryptem (Tesseract 5, dane tessdata_fast pobierane do `%LOCALAPPDATA%\LokalneAI\tessdata`) i PDF (PDFium z `bblanchon.PDFium.Win32` przez Docnet.Core, ale bez jego dołączonego PDFium 110: tekst i render stron; PDFsharp 6.1 MIT: scalanie, wycinanie, obrót) dla umiejętności `ocr`, `czytanie` (Word, PDF i obrazy → Markdown bez AI: `DocumentConverter`, narzędzia `czytaj_dokument`, `dokument_do_md`) i poleceń `pdf_*` w `office`; `OcrExecutor`, `OcrEngine`, `OcrOptions`, `PdfTools`, `OcrLanguages` |
 | `LokalneAI.Harness.Rfem` | czytnik plików RFEM 5 (.rf5) bez programu Dlubal dla umiejętności `rfem`: kontener ZIP/OLE (`Rf5Archive`, własny `CompoundFile`), tabele modelu z inżynierii wstecznej (`Rf5Parser`: węzły, linie, pręty, przekroje, materiały, PO/KO/KW), siatka (`Rf5Mesh`), siły w prętach z plików solvera (`Rf5Results`), `RfemExecutor`; otwarty RFEM 5 przez RF-COM (`Com\RfemCom.cs` — interfejsy vtable wygenerowane z biblioteki typów v5.7, `RfemComSession`, `RfemLive`: polecenia `rfem_otwarty*`, `rfem_wskaz`) |
 | `LokalneAI.Harness.Tests` | testy xUnit, uruchamiane na net10.0 i net48 |
 | `LokalneAI.App` | okno `LokalneAI.exe`: zakładki Czat, Code (asystent z uprawnieniami), Whiteboard (`WhiteboardView`: tablica, `CaptureWindow`, sesja przez `HarnessView.CreateBoardSession`) i Ustawienia (Gdzie liczyć — jedna lista komputerów z polem „licz” i kółkiem „główny”, `AgentMachinesViewModel`, przełączenie głównego przez `NetworkViewModel.SetMainAsync`, zapasowe dla bramy `NetworkViewModel.SpareTargets`; modele w chmurze; udostępnianie z „Kontekstem tego komputera”, „Gniazdami” (`SlotsChoice`, zmienna `OLLAMA_NUM_PARALLEL`), „Modelem domyślnym” i dozwolonymi modelami; kolejka); lista modeli z pozycją „domyślny” (`MainViewModel.DefaultModelItem`) i ulubionymi; wygląd jak TransmittalMaster (`Theme.xaml`: te same klucze kolorów i stylów, własny pasek tytułu z kartami); gospodarz podagentów `SubAgentHost` (zaznaczony komputer z listy, model do karty przez `ModelChooser` z `LokalneAI.Core`) |
 | `LokalneAI.Gateway` | brama okna (Kestrel, net10.0): kolejka zapytań, liczenie na innych komputerach z wyborem wolnego zamiast zajętego głównego (`ComputeRouter.Pick`), model „domyślny” (`GatewayModels`: `domyslny`, nagłówek `X-LokalneAI-Modele`), udostępnianie w podsieci ([docs/siec.md](docs/siec.md)) |
-| `LokalneAI.Core`, `LokalneAI.Core.Tests` | klient Ollamy okna i testy (także bramy: `GatewayTests`) |
+| `LokalneAI.Core`, `LokalneAI.Core.Tests` | klient Ollamy okna i testy (także bramy: `GatewayTests`); `Storage\SkillLocations.cs` (foldery umiejętności: tryb deweloperski i instalacji) i `GitTraces.cs` („policjant” `.git` przy starcie) |
 | `LokalneAI.Eval` | testy profili z prawdziwym modelem, rozmiar promptu, aktualizacja i przeszukiwanie wiedzy |
 | `LokalneAI.Przyklad.WinForms` | najprostsze osadzenie (WinForms, .NET Framework 4.8) |
-| `profile\<nazwa>` | profile asystenta: `tekla`, `cde`, `pliki`, `komputer`, `mkk` (sama wiedza: programy Marka Kowolika i Robot, RFEM, IDEA, IFC z repozytorium MKK), `office` (dokumenty Word, Excel, Outlook, PowerPoint i PDF), `tlumaczenie` (sama wiedza: tłumaczenie tekstów biura na angielski ze słownikiem konstrukcyjnym), `ocr` (tekst ze skanów, zdjęć i PDF-ów bez warstwy tekstowej), `czytanie` (Word, PDF i obrazy jako Markdown bez AI, domyślnie w każdym profilu razem z `formatowanie`), `rfem` (modele RFEM 5 z pliku .rf5 bez Dlubala albo z otwartego RFEM 5 przez RF-COM: pręty, przekroje, długości, kombinacje, siły, reakcje, wskazanie kliknięciem), `tablice` (sama wiedza: tablice Żyburtowicza, połączenia DAST, SZS C5 — dane z OCR w `wiedza\dane\*.json`, `.md` generowane), zestaw `cs_program`, `cs_ifc`, `cs_konstrukcja`, `cs_polaczenia`, `cs_statyka`, `cs_rysunki`, `cs_robot` (sama wiedza z repozytorium CS-cheak_structures, podział w `profile\cs_program\README.md`; dokumentacja RFEM z CS w `rfem`), `whiteboard` (tylko zakładka Whiteboard, ukryta w Code przez `ProfilesFolder.Hidden`: rysowanie na warstwie Amadeusza), `amadeusz` (sam Amadeusz: wiedza o oknie, portach, bramie, podpinaniu, `--autotest`, ustawieniach — przepisana z `docs\`; polecenia do odczytu stanu, ustawień, umiejętności i dzienników oraz `wybierz_umiejetnosci` — wykonawca `SelfExecutor` w `LokalneAI.App\HarnessView.Amadeusz.cs`; tylko modele lokalne i Claude) ([docs/profile.md](docs/profile.md)) |
+| `profile\<nazwa>` | profile asystenta (własne umiejętności użytkownika leżą poza repozytorium, w `%LOCALAPPDATA%\LokalneAI\umiejetnosci`, i nie uruchamiają poleceń: do mostu Tekli sięga tylko dostarczona `tekla`, SQL tylko dostarczone): `tekla`, `cde`, `pliki`, `komputer`, `mkk` (sama wiedza: programy Marka Kowolika i Robot, RFEM, IDEA, IFC z repozytorium MKK), `office` (dokumenty Word, Excel, Outlook, PowerPoint i PDF), `tlumaczenie` (sama wiedza: tłumaczenie tekstów biura na angielski ze słownikiem konstrukcyjnym), `ocr` (tekst ze skanów, zdjęć i PDF-ów bez warstwy tekstowej), `czytanie` (Word, PDF i obrazy jako Markdown bez AI, domyślnie w każdym profilu razem z `formatowanie`), `rfem` (modele RFEM 5 z pliku .rf5 bez Dlubala albo z otwartego RFEM 5 przez RF-COM: pręty, przekroje, długości, kombinacje, siły, reakcje, wskazanie kliknięciem), `tablice` (sama wiedza: tablice Żyburtowicza, połączenia DAST, SZS C5 — dane z OCR w `wiedza\dane\*.json`, `.md` generowane), zestaw `cs_program`, `cs_ifc`, `cs_konstrukcja`, `cs_polaczenia`, `cs_statyka`, `cs_rysunki`, `cs_robot` (sama wiedza z repozytorium CS-cheak_structures, podział w `profile\cs_program\README.md`; dokumentacja RFEM z CS w `rfem`), `whiteboard` (tylko zakładka Whiteboard, ukryta w Code przez `ProfilesFolder.Hidden`: rysowanie na warstwie Amadeusza), `amadeusz` (sam Amadeusz: wiedza o oknie, portach, bramie, podpinaniu, `--autotest`, ustawieniach — przepisana z `docs\`; polecenia do odczytu stanu, ustawień, umiejętności i dzienników oraz `wybierz_umiejetnosci` — wykonawca `SelfExecutor` w `LokalneAI.App\HarnessView.Amadeusz.cs`; tylko modele lokalne i Claude) ([docs/profile.md](docs/profile.md)) |
 | `szablony\` | szablon profilu i plików dla repozytoriów programów biura |
 | `narzedzia\` | budowanie instalatora, porównanie modeli, `sprawdz_przyklady` (kompilacja przykładów z dokumentacji), `kopia_ollamy.ps1` (instalator działającej Ollamy do podmiany na serwerze biura; adres serwera w `kopia_ollamy.local.json`, skrypt niczego nie kopiuje na serwer) |
-| `instalator\` | skrypty instalacji u użytkownika |
+| `instalator\` | skrypty instalacji: program do `%ProgramFiles%\Amadeusz` (tylko do odczytu dla użytkowników; kopiowanie przez UAC w `czesc_administratora.ps1`), `MANIFEST.json` z SHA-256, migracja ze starego `%LOCALAPPDATA%\Programs\LokalneAI` |
 | `docs\` | dokumentacja; spis niżej |
 
 ## Budowanie i testy
@@ -68,9 +68,12 @@ dotnet run --project narzedzia\sprawdz_przyklady -f net10.0-windows   # przykła
 8. **Bezpieczeństwo poleceń.** Model niczego nie wykonuje sam. Nowe możliwości dodaje się jako narzędzia z opisem,
    sprawdzaniem argumentów i pytaniem o zgodę przy zmianach (`IConfirmingExecutor`, `ConfirmMutation`).
 9. **Brama nie otwiera niczego więcej niż liczenie.** Lista dozwolonych ścieżek jest w `GatewayServer.Routes`.
-   Pobieranie, usuwanie i tworzenie modeli zostają zablokowane. Ollama słucha tylko na `127.0.0.1`. Zapytania spoza
-   podsieci i z przeglądarek (nagłówek `Origin`) są odrzucane. Inne komputery (decyzja użytkownika z 2026-11-20) wchodzą
-   tylko przez HTTPS (`GatewayCertificate`, klient przypina odcisk — `GatewayTrust`), tylko z hasłem gościa
+   Pobieranie, usuwanie i tworzenie modeli zostają zablokowane. Ollama słucha tylko na `127.0.0.1` — od 2026-11-27 sprawdza
+   to `OllamaExposure` (`OLLAMA_HOST` nie z pętli zwrotnej albo port otwarty na adresie sieci = udostępnianie się nie
+   włącza). Zapytania spoza podsieci i z przeglądarek (nagłówek `Origin`) są odrzucane. Inne komputery (decyzja użytkownika
+   z 2026-11-20) wchodzą tylko przez HTTPS (TLS 1.2/1.3; `GatewayCertificate`, klient przypina odcisk — `GatewayTrust`, ale
+   okno nigdy nie przypina po cichu: nowy komputer potwierdza się w oknie z pełnym odciskiem, `AgentMachineSetting.ConfirmedFingerprint`),
+   tylko z hasłem gościa
    (`GatewayOptions.GuestPassword`, bez niego brama nie udostępnia; 5 złych = 10 min przerwy) i tylko na adresach kart
    sieci lokalnej bez VPN (`LanAccess.SharingNetworks`); zmiana adresu sieciowego wyłącza udostępnianie
    (`SharingStopped`, w oknie także po starcie — `shareOnLanAddresses`). Hasło gościa nie idzie dalej z bramy-gospodarza.
@@ -80,7 +83,8 @@ dotnet run --project narzedzia\sprawdz_przyklady -f net10.0-windows   # przykła
    i kiedy używa AI); hasło przy opisie: nagłówek `X-LokalneAI-Gosc` 1/0, złe liczy się do przerwy. Nazwy pól JSON
    najwyższego poziomu bez wielkich liter i znaków spoza ASCII, każde pole raz (także w `options`) — inaczej 400
    (`GatewayServer.ParseBody`; Ollama dopasowuje pola bez względu na wielkość liter i bierze ostatnie powtórzenie, więc
-   limity dawały się obejść). Gość bez `num_ctx` dostaje kontekst komputera; przy liście dozwolonych modeli widzi i liczy
+   limity dawały się obejść). Gość: tylko dozwolone opcje Ollamy (lista), `num_predict` do 4096 (`MaxPredictForOthers`),
+   zapytanie do 10 minut (`GuestRequestTimeout`), najwyżej 64 połączeń (`MaxGuestConnections`). Gość bez `num_ctx` dostaje kontekst komputera; przy liście dozwolonych modeli widzi i liczy
    tylko je (nazwa dokładna; `/api/tags`, `/api/ps`, `/v1/models` filtrowane, `/api/show` innego modelu — 403). Hasło
    zapisane pod nazwą komputera idzie pod inny adres tylko przy tym samym przypiętym certyfikacie obu adresów, a komputer,
    który odrzucił hasło, router pomija przez 5 minut.
@@ -134,6 +138,13 @@ Zasady: [docs/zasady-opisow-dla-ai.md](docs/zasady-opisow-dla-ai.md). W tym repo
 
 ## Pułapki
 
+- **Instalacja w Program Files:** w czasie pracy nic nie wolno zapisywać w folderze programu (użytkownik nie ma tam prawa
+  zapisu). Dane idą do folderów użytkownika: `%LOCALAPPDATA%\LokalneAI\umiejetnosci` (własne umiejętności),
+  `%LOCALAPPDATA%\LokalneAI\wiedza\<umiejętność>\` (własne notatki) i `...\zrodla` (zsynchronizowana wiedza),
+  `%APPDATA%\LokalneAI\zrodla\<umiejętność>.json` (zmienione `zrodla.json`), `tessdata`, dzienniki, ustawienia.
+  Tryb deweloperski (w górę od programu jest repozytorium z `LokalneAI.sln`: profile czytane i zapisywane w repozytorium) różni się
+  od trybu instalacji (profile z folderu programu tylko do odczytu, reszta przez `ProfilesFolder` i `SkillLocations`).
+  Nowa funkcja, która zapisuje obok profili, musi pytać `SkillLocations`, a próbować ją w obu trybach.
 - **Ollama i kontekst:** obcina po cichu prompt dłuższy niż `ContextLength`. Profil `tekla` potrzebuje 16384.
 - **Wersja Ollamy:** Ollama dla Windows aktualizuje się sama (2026-11-24: 0.40.16 → 0.40.18 bez pytania). Amadeusz
   jest sprawdzony z `OllamaReleases.TestedVersion`; okno raz dziennie porównuje zainstalowaną wersję z nią i z GitHubem
@@ -163,14 +174,22 @@ Zasady: [docs/zasady-opisow-dla-ai.md](docs/zasady-opisow-dla-ai.md). W tym repo
   a `NumberGuard` sprawdza liczby w odpowiedzi.
 - **Ukośniki od modelu:** małe modele psują ukośniki w ścieżkach (`\t` zamiast `\` i podwójne `\\`).
   `HarnessSession.RepairEscapes` to naprawia; nie usuwaj tego.
-- **OCR i PDF (`LokalneAI.Harness.Ocr`):** Tesseract i PDFium to natywne dll (`x64\tesseract50.dll`, `leptonica`, `runtimes\win-x64\native\pdfium.dll`)
+- **OCR i PDF (`LokalneAI.Harness.Ocr`):** Tesseract i PDFium to natywne dll (`x64\tesseract50.dll`, `leptonica`, `pdfium.dll` obok programu)
   kopiowane przez paczki do folderu programu; dane języków (`*.traineddata`) nie leżą w repozytorium — `OcrLanguages` pobiera je
   z tessdata_fast przy pierwszym użyciu albo przyciskiem w Ustawieniach → OCR i czytanie plików. PDFium renderuje z przezroczystym tłem:
   `PngWriter` składa alfę na biel (inaczej czarny tekst znika). `PDFsharp` zostaje na **6.1.1** — 6.5 sprawdza licencję
-  (`PdfSharpLicenseException`). PDFium nie jest wielowątkowy (`PdfTools` ma blokadę). W programie jednoplikowym (`Amadeusz.exe`, `PublishSingleFile`)
+  (`PdfSharpLicenseException`). PDFium nie jest wielowątkowy (`PdfTools` ma blokadę). `pdfium.dll` **nie** pochodzi z Docnet.Core
+  (2.6.0, ostatnia stabilna, ma PDFium 110.0.5445 z przełomu 2022/2023, a PDFium czyta niezaufane PDF-y — załączniki, paczki klientów,
+  zawsze włączone „czytanie”): `Docnet.Core` ma `ExcludeAssets="native;build"`, a jedyna kopia (x64) to element `None` z paczki
+  `bblanchon.PDFium.Win32` (`ExcludeAssets="all"`: jej `runtimes\win-*` i targets dla .NET Framework dałyby kopie x86/x64/arm64, a wpis
+  w deps.json wygrywa na .NET 10 z plikiem obok programu). Nowszy PDFium = podbij wersję `bblanchon.PDFium.Win32` i puść testy `Pdf`/`Ocr`
+  (`Pdfium_AktualnaKompilacja…` sprawdza wersję załadowanego pliku i jedną kopię); Docnet woła tylko stabilne `FPDF_*` — kilkanaście
+  jego deklaracji (`FPDFPath_*`, `FPDFText_GetTextRenderMode`…) nie istnieje w PDFium, ale nic ich nie wywołuje. W programie jednoplikowym (`Amadeusz.exe`, `PublishSingleFile`)
   Tesseract nie znajduje swoich dll sam (`Assembly.Location` jest puste → `TargetInvocationException`): `NativeLibraries.Prepare`
-  ustawia `TesseractEnviornment.CustomSearchPath` na folder rozpakowania z `NATIVE_DLL_SEARCH_DIRECTORIES` — próby OCR rób też
-  na `Amadeusz.exe`, nie tylko na `bin\Debug`. Testy na żywo (`OcrLiveTests`) tworzą PDF
+  ustawia `TesseractEnviornment.CustomSearchPath` na folder rozpakowania. Host wpisuje go do `NATIVE_DLL_SEARCH_DIRECTORIES` tylko dla
+  bibliotek natywnych z deps.json (do 2026-11 był nią przypadkiem pdfium.dll z Docnet.Core; bez niego OCR w `Amadeusz.exe` padał
+  „nie znalazłem ich folderu”), więc ostatnią próbą jest folder pdfium.dll, który .NET znalazł sam (`NativeLibraries.LoadedPdfiumFolder`)
+  — próby OCR rób też na `Amadeusz.exe`, nie tylko na `bin\Debug`. Testy na żywo (`OcrLiveTests`) tworzą PDF
   w PDFsharp z czcionką Arial z Windows i przechodzą bez sprawdzania, gdy brak danych języków.
 - **Pliki RFEM 5 (`LokalneAI.Harness.Rfem`):** układ strumienia modelu jest z inżynierii wstecznej (pięć modeli biura z RFEM 5.27), nie
   z dokumentacji — rekordy obiektów kończy znacznik `OwnerParamGroup`, a tabele przekrojów, materiałów, przypadków i kombinacji mają

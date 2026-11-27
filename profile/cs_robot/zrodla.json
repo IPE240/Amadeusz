@@ -7,7 +7,6 @@
       "pliki": [
         "docs/reference/ROBOT_COM_API.md",
         "docs/how-to/ROBOT_DO_IFC_WYTEZENIE.md",
-        "handbook/pitfalls/programy_zewnetrzne.md",
         "src/features/mes_robot/README.md",
         "tools/rfem_to_robot/README.md",
         "tools/rfem_to_robot/MAPOWANIE.md",

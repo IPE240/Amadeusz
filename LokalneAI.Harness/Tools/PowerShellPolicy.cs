@@ -113,7 +113,7 @@ namespace LokalneAI.Harness.Tools
             "continue", "param", "begin", "process", "end", "function", "filter", "in", "throw", "exit", "trap",
         };
 
-        private static readonly HashSet<string> SafeStaticTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        internal static readonly HashSet<string> SafeStaticTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "math", "system.math", "io.path", "system.io.path", "string", "system.string", "datetime", "system.datetime",
             "char", "int", "double", "decimal", "timespan", "system.timespan",
@@ -169,6 +169,7 @@ namespace LokalneAI.Harness.Tools
             var outside = new List<string>();
             var expectCommand = true;
             var afterCall = false;
+            var inCmdlet = false; // argumenty polecenia PowerShella: „/Users/x” to ścieżka, nie przełącznik jak w programach (findstr /s)
             for (var i = 0; i < tokens.Count; i++)
             {
                 var token = tokens[i];
@@ -178,6 +179,7 @@ namespace LokalneAI.Harness.Tools
                     CheckOperator(token, next, analysis);
                     afterCall = token.Text == "&";
                     expectCommand = token.StartsCommand;
+                    inCmdlet = inCmdlet && !expectCommand;
                     continue;
                 }
 
@@ -193,7 +195,7 @@ namespace LokalneAI.Harness.Tools
                         analysis.Ask("tekst wielowierszowy @\" \"@");
                     }
 
-                    CheckPath(token.Text, workingFolder, roots, programs, afterCall || expectCommand, outside, analysis);
+                    CheckPath(token.Text, workingFolder, roots, programs, afterCall || expectCommand, outside, analysis, inCmdlet);
                     afterCall = false;
                     expectCommand = false;
                     continue;
@@ -203,10 +205,11 @@ namespace LokalneAI.Harness.Tools
                 if (expectCommand)
                 {
                     CheckCommand(word, next, analysis);
+                    inCmdlet = VerbNoun.IsMatch(word) || ReadOnlyCommands.Contains(word);
                 }
 
                 CheckWord(word, next, analysis);
-                CheckPath(word, workingFolder, roots, programs, afterCall || (expectCommand && LooksLikePath(word)), outside, analysis);
+                CheckPath(word, workingFolder, roots, programs, afterCall || (expectCommand && LooksLikePath(word)), outside, analysis, inCmdlet);
                 afterCall = false;
                 expectCommand = false;
             }
@@ -214,6 +217,12 @@ namespace LokalneAI.Harness.Tools
             if (analysis.Deletes)
             {
                 CheckDeleteTargets(tokens, workingFolder, roots, analysis);
+            }
+
+            if (analysis.Verdict == ConfirmationKind.None && outside.Count == 0)
+            {
+                // „Tylko czyta” idzie bez pytania, więc ścieżki muszą być dosłowne — tylko takie umiemy porównać z dozwolonymi folderami.
+                CheckLiteralPaths(tokens, analysis);
             }
 
             if (outside.Count > 0)
@@ -411,7 +420,7 @@ namespace LokalneAI.Harness.Tools
 
         /// <summary>Sprawdza, czy słowo wygląda na ścieżkę spoza dozwolonych folderów.</summary>
         private static void CheckPath(string text, string workingFolder, List<string> roots, List<string> programs, bool executablePosition,
-            List<string> outside, CommandAnalysis analysis)
+            List<string> outside, CommandAnalysis analysis, bool inCmdlet = false)
         {
             if (string.IsNullOrWhiteSpace(text) || text.Contains("://"))
             {
@@ -424,9 +433,17 @@ namespace LokalneAI.Harness.Tools
             {
                 candidate = parameterValue.Groups[1].Value;
             }
-            else if (candidate.StartsWith("-", StringComparison.Ordinal) || candidate.StartsWith("/", StringComparison.Ordinal))
+            else if (candidate.StartsWith("-", StringComparison.Ordinal))
             {
                 return;
+            }
+
+            // FileSystem::C:\x i Microsoft.PowerShell.Core\FileSystem::\\serwer\x to zwykłe ścieżki z nazwą dostawcy na początku.
+            candidate = FileSystemProvider.Replace(candidate, "");
+            if (candidate.StartsWith("/", StringComparison.Ordinal) && !candidate.StartsWith("//", StringComparison.Ordinal)
+                && !(inCmdlet && RootedSlashExists(candidate, workingFolder)))
+            {
+                return; // przełącznik programu (/s, /query) albo tekst z ukośnikiem („/api/tags”), nie ścieżka od korzenia dysku
             }
 
             if (Provider.IsMatch(candidate))
@@ -448,7 +465,7 @@ namespace LokalneAI.Harness.Tools
             }
 
             var absolute = candidate.Length >= 2 && char.IsLetter(candidate[0]) && candidate[1] == ':'
-                           || candidate.StartsWith("\\", StringComparison.Ordinal);
+                           || candidate.StartsWith("\\", StringComparison.Ordinal) || candidate.StartsWith("/", StringComparison.Ordinal);
             var climbs = Regex.IsMatch(candidate, @"(^|[\\/])\.\.([\\/]|$)");
             if (!absolute && !climbs)
             {
@@ -479,6 +496,372 @@ namespace LokalneAI.Harness.Tools
             }
 
             outside.Add(full);
+        }
+
+        private static readonly Regex FileSystemProvider = new Regex(@"^(Microsoft\.PowerShell\.Core\\)?FileSystem::", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        /// <summary>Ścieżka od korzenia dysku bez litery: <c>\Users</c> albo <c>/Users</c> (nie <c>\\serwer</c>).</summary>
+        private static bool IsRootedSlash(string text)
+            => text.Length >= 1 && (text[0] == '\\' || text[0] == '/') && !(text.Length >= 2 && (text[1] == '\\' || text[1] == '/'));
+
+        /// <summary>
+        /// Czy <c>/Users/x</c> wskazuje coś istniejącego na dysku folderu bieżącego (pierwszy człon). Tylko dysk lokalny — tekst
+        /// z ukośnikiem (<c>/api/tags</c>, wzorzec) ścieżką nie jest, a nieistniejącego folderu i tak nie da się przeczytać.
+        /// </summary>
+        private static bool RootedSlashExists(string candidate, string workingFolder)
+        {
+            try
+            {
+                var basePath = string.IsNullOrWhiteSpace(workingFolder) ? Environment.CurrentDirectory : workingFolder;
+                var root = Path.GetPathRoot(basePath);
+                var first = candidate.Trim('"', '\'').TrimStart('/').Split('/', '\\')[0];
+                if (string.IsNullOrEmpty(root) || FolderAccess.IsNetworkPath(root) || first.Length == 0 || first.IndexOfAny(new[] { '*', '?', ':', '<', '>', '|', '"' }) >= 0)
+                {
+                    return false;
+                }
+
+                var target = Path.Combine(root, first);
+                return Directory.Exists(target) || File.Exists(target);
+            }
+            catch (Exception e) when (e is ArgumentException || e is NotSupportedException || e is IOException || e is UnauthorizedAccessException)
+            {
+                return false;
+            }
+        }
+
+        // ---------------------------------------------------------------- „tylko czyta” wymaga dosłownych ścieżek
+
+        /// <summary>
+        /// Początek powodu pytania, gdy polecenie tylko czyta, ale ścieżkę albo nazwę wylicza w locie (Join-Path, zmienna, nawias,
+        /// <c>-f</c>, potok z treści pliku). Takie polecenie niczego nie zmienia — strażnik dalej traktuje je jak odczyt.
+        /// </summary>
+        internal const string DynamicPathReason = "ścieżka wyliczana w locie";
+
+        /// <summary>Polecenia tylko czytające, które nie sięgają do plików: filtry, sortowanie, formatowanie, wypisywanie, składanie tekstu ścieżki.</summary>
+        private static readonly HashSet<string> NoFileCommands = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "foreach-object", "%", "foreach", "where-object", "where", "?", "sort-object", "sort", "select-object", "select", "measure-object", "measure",
+            "group-object", "group", "format-table", "ft", "format-list", "fl", "format-wide", "fw", "format-custom", "fc", "out-string", "out-host",
+            "out-null", "write-output", "echo", "write", "write-host", "write-verbose", "write-warning", "write-information", "compare-object",
+            "compare", "diff", "get-date", "get-random", "get-member", "gm", "get-unique", "get-process", "gps", "ps", "get-service", "gsv",
+            "get-culture", "get-host", "get-variable", "gv", "get-command", "gcm", "whoami", "hostname", "join-path", "split-path",
+        };
+
+        /// <summary>Polecenia, których wynik to pliki i foldery wskazane dosłownie — wolno je podać potokiem dalej.</summary>
+        private static readonly HashSet<string> PathSources = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "get-childitem", "gci", "ls", "dir", "get-item", "gi", "resolve-path", "rvpa",
+        };
+
+        /// <summary>Filtry, które przepuszczają te same obiekty (nie tworzą nowych ścieżek).</summary>
+        private static readonly HashSet<string> PathFilters = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "where-object", "where", "?", "sort-object", "sort", "select-object", "select",
+        };
+
+        /// <summary>Polecenia dające tekst — Select-String i findstr szukają w nim, nie traktują go jak ścieżki.</summary>
+        private static readonly HashSet<string> TextSources = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "get-content", "gc", "cat", "type", "out-string", "get-unique",
+        };
+
+        private static readonly HashSet<string> TextSearchers = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "select-string", "sls", "findstr", "findstr.exe",
+        };
+
+        private static readonly HashSet<string> ItemBlocks = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "foreach-object", "%", "foreach", "where-object", "where", "?",
+        };
+
+        private static readonly HashSet<string> ValueOperators = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "+", "-f", "-join", "-replace", "-creplace", "-ireplace", "-split", "-csplit", "-isplit", "-as",
+        };
+
+        private static readonly Regex PipelineItem = new Regex(@"^\$(_|psitem)(\.(fullname|name|pspath|path|directoryname))?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        /// <summary>
+        /// Polecenie, które tylko czyta, idzie bez pytania — więc każde polecenie sięgające do plików musi mieć ścieżki dosłowne (słowo
+        /// albo tekst bez zmiennych poza środowiskowymi; te sprawdza <see cref="CheckPath"/>). Argument w nawiasie, zmienna, <c>-f</c>,
+        /// <c>+</c>, <c>-join</c>, wejście z potoku innego niż lista plików (Get-ChildItem → filtry) albo <c>$_</c> poza
+        /// <c>ForEach-Object</c> po takiej liście → pytanie z całym poleceniem (audyt 2026-11-27, PLIKI-4: ścieżka złożona przez
+        /// Join-Path albo <c>(Get-Location).Drive.Root</c> omijała dozwolone foldery).
+        /// </summary>
+        private static void CheckLiteralPaths(List<Token> tokens, CommandAnalysis analysis)
+        {
+            var expectCommand = true;
+            for (var i = 0; i < tokens.Count; i++)
+            {
+                var token = tokens[i];
+                if (token.Kind == TokenKind.Operator)
+                {
+                    expectCommand = token.StartsCommand;
+                    continue;
+                }
+
+                var isCommand = expectCommand || i > 0 && tokens[i - 1].Kind == TokenKind.Word && Keywords.Contains(tokens[i - 1].Text);
+                expectCommand = false;
+                if (!isCommand || token.Kind != TokenKind.Word)
+                {
+                    continue;
+                }
+
+                var word = token.Text;
+                var next = i + 1 < tokens.Count ? tokens[i + 1] : null;
+                if (word.StartsWith("$", StringComparison.Ordinal) || word.StartsWith("-", StringComparison.Ordinal) || word.StartsWith("[", StringComparison.Ordinal)
+                    || word == "." || char.IsDigit(word[0]) || next != null && next.Kind == TokenKind.Operator && next.Text == "=")
+                {
+                    continue;
+                }
+
+                var name = LastSegment(word);
+                if (Keywords.Contains(name) && !(name == "foreach" && PreviousSignificant(tokens, i) == "|"))
+                {
+                    continue;
+                }
+
+                if (NoFileCommands.Contains(name) || name.StartsWith("convertto-", StringComparison.Ordinal) || name.StartsWith("convertfrom-", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var usesItem = false;
+                var problem = DynamicArgument(tokens, i + 1, ref usesItem);
+                var fed = PreviousSignificant(tokens, i) == "|";
+                if (problem == null && fed)
+                {
+                    var searcher = TextSearchers.Contains(name);
+                    if (!UpstreamIsSafe(tokens, i, searcher))
+                    {
+                        problem = "wejście z potoku, które nie jest listą plików z Get-ChildItem";
+                    }
+                }
+
+                if (problem == null && usesItem && !ItemComesFromFileList(tokens, i))
+                {
+                    problem = "$_ spoza ForEach-Object po liście plików z Get-ChildItem";
+                }
+
+                if (problem != null)
+                {
+                    analysis.Ask(DynamicPathReason + " (" + word + ": " + problem + ")");
+                }
+            }
+        }
+
+        /// <summary>Nazwa polecenia małymi literami, bez folderu (bez wyjątków dla znaków, których Windows nie dopuszcza w ścieżce).</summary>
+        private static string LastSegment(string word)
+            => word.Substring(word.LastIndexOfAny(new[] { '\\', '/' }) + 1).Trim('"', '\'').ToLowerInvariant();
+
+        /// <summary>Opis pierwszego niedosłownego argumentu polecenia zaczynającego się przed <paramref name="start"/>; null = wszystkie dosłowne.</summary>
+        private static string DynamicArgument(List<Token> tokens, int start, ref bool usesItem)
+        {
+            for (var j = start; j < tokens.Count; j++)
+            {
+                var token = tokens[j];
+                if (token.Kind == TokenKind.Operator)
+                {
+                    switch (token.Text)
+                    {
+                        case "\n":
+                        case ";":
+                        case "|":
+                        case "||":
+                        case "&&":
+                        case "}":
+                        case ")":
+                        case "&":
+                            return null;
+                        case "(":
+                        case "$(":
+                        case "@(":
+                        case "{":
+                        case "@{":
+                            return "argument w nawiasie";
+                        case ">":
+                        case ">>":
+                            return null;
+                        default:
+                            continue; // przecinek, znak równości
+                    }
+                }
+
+                if (token.Kind == TokenKind.String)
+                {
+                    if (token.Expandable && (token.HasSubexpression || ExpandEnvironment(token.Text) == null))
+                    {
+                        return "tekst ze zmienną";
+                    }
+
+                    continue;
+                }
+
+                var word = token.Text;
+                if (ValueOperators.Contains(word))
+                {
+                    return "operator " + word;
+                }
+
+                if (PipelineItem.IsMatch(word))
+                {
+                    usesItem = true;
+                    continue;
+                }
+
+                if (word.StartsWith("@", StringComparison.Ordinal) || word.StartsWith("[", StringComparison.Ordinal))
+                {
+                    return "wyrażenie " + Text.Shorten(word, 40);
+                }
+
+                if (word.IndexOf('$') >= 0 && !word.Equals("$null", StringComparison.OrdinalIgnoreCase) && !word.Equals("$true", StringComparison.OrdinalIgnoreCase)
+                    && !word.Equals("$false", StringComparison.OrdinalIgnoreCase) && ExpandEnvironment(word) == null)
+                {
+                    return "zmienna " + Text.Shorten(word, 40);
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>Tekst najbliższego wcześniejszego tokenu, pomijając nowe linie (potok może iść dalej w następnej linii); null na początku.</summary>
+        private static string PreviousSignificant(List<Token> tokens, int index)
+        {
+            var j = index - 1;
+            while (j >= 0 && tokens[j].Kind == TokenKind.Operator && tokens[j].Text == "\n")
+            {
+                j--;
+            }
+
+            return j >= 0 && tokens[j].Kind == TokenKind.Operator ? tokens[j].Text : null;
+        }
+
+        /// <summary>Indeks pierwszego tokenu etapu potoku, do którego należy token <paramref name="index"/> (na tym samym poziomie nawiasów).</summary>
+        private static int StageStart(List<Token> tokens, int index)
+        {
+            var depth = 0;
+            for (var k = index - 1; k >= 0; k--)
+            {
+                var token = tokens[k];
+                if (token.Kind != TokenKind.Operator)
+                {
+                    continue;
+                }
+
+                var text = token.Text;
+                if (text == ")" || text == "}")
+                {
+                    depth++;
+                }
+                else if (text == "(" || text == "$(" || text == "@(" || text == "{" || text == "@{")
+                {
+                    if (depth == 0)
+                    {
+                        return k + 1;
+                    }
+
+                    depth--;
+                }
+                else if (depth == 0 && (text == "|" || text == ";" || text == "\n" || text == "||" || text == "&&" || text == "=" || text == "&"))
+                {
+                    return k + 1;
+                }
+            }
+
+            return 0;
+        }
+
+        /// <summary>
+        /// Czy wszystkie wcześniejsze etapy potoku przed etapem zaczynającym się w <paramref name="start"/> to lista plików i filtry
+        /// (dla Select-String i findstr także polecenia dające tekst).
+        /// </summary>
+        private static bool UpstreamIsSafe(List<Token> tokens, int start, bool textAllowed)
+        {
+            var position = start;
+            while (PreviousSignificant(tokens, position) == "|")
+            {
+                var pipe = position - 1;
+                while (tokens[pipe].Text != "|" || tokens[pipe].Kind != TokenKind.Operator)
+                {
+                    pipe--;
+                }
+
+                var first = StageStart(tokens, pipe);
+                if (first >= pipe || tokens[first].Kind != TokenKind.Word)
+                {
+                    return false;
+                }
+
+                var name = LastSegment(tokens[first].Text);
+                if (textAllowed && TextSources.Contains(name))
+                {
+                    return true; // Get-Content, Out-String dają tekst — Select-String w nim szuka, nie otwiera plików
+                }
+
+                if (!PathSources.Contains(name) && !PathFilters.Contains(name))
+                {
+                    return false;
+                }
+
+                if (!textAllowed && (name == "select-object" || name == "select"))
+                {
+                    for (var k = first + 1; k < pipe; k++)
+                    {
+                        // -ExpandProperty i właściwości wyliczane (@{…}) dają inne obiekty niż pliki z listy.
+                        if (tokens[k].Kind == TokenKind.Operator && tokens[k].Text == "@{"
+                            || tokens[k].Kind == TokenKind.Word && tokens[k].Text.StartsWith("-exp", StringComparison.OrdinalIgnoreCase))
+                        {
+                            return false;
+                        }
+                    }
+                }
+
+                position = first;
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Czy <c>$_</c> w argumencie polecenia <paramref name="index"/> to plik z listy: polecenie stoi bezpośrednio w bloku
+        /// <c>ForEach-Object</c> / <c>Where-Object</c>, a ten dostaje potokiem listę plików (<see cref="UpstreamIsSafe"/>).
+        /// </summary>
+        private static bool ItemComesFromFileList(List<Token> tokens, int index)
+        {
+            var depth = 0;
+            for (var k = index - 1; k >= 0; k--)
+            {
+                var token = tokens[k];
+                if (token.Kind != TokenKind.Operator)
+                {
+                    continue;
+                }
+
+                if (token.Text == ")" || token.Text == "}")
+                {
+                    depth++;
+                }
+                else if (token.Text == "(" || token.Text == "$(" || token.Text == "@(" || token.Text == "{" || token.Text == "@{")
+                {
+                    if (depth > 0)
+                    {
+                        depth--;
+                        continue;
+                    }
+
+                    if (token.Text != "{")
+                    {
+                        return false;
+                    }
+
+                    var owner = StageStart(tokens, k);
+                    return owner < k && tokens[owner].Kind == TokenKind.Word && ItemBlocks.Contains(tokens[owner].Text)
+                           && PreviousSignificant(tokens, owner) == "|" && UpstreamIsSafe(tokens, owner, false);
+                }
+            }
+
+            return false;
         }
 
         /// <summary>Kasowanie całego dozwolonego folderu, dysku albo „*” w folderze głównym — zawsze odrzucane.</summary>
@@ -536,7 +919,14 @@ namespace LokalneAI.Harness.Tools
                 }
 
                 var basePath = string.IsNullOrWhiteSpace(workingFolder) ? Environment.CurrentDirectory : workingFolder;
-                return Path.GetFullPath(Path.IsPathRooted(text) ? text : Path.Combine(basePath, text));
+                if (IsRootedSlash(text))
+                {
+                    // „\Users” i „/Users” PowerShell liczy od korzenia dysku folderu bieżącego, nie od dysku programu.
+                    text = (Path.GetPathRoot(basePath) ?? "").TrimEnd('\\', '/') + "\\" + text.TrimStart('\\', '/');
+                }
+
+                // Ścieżka do innego komputera tylko po napisie — bez dotykania dysku przed zgodą użytkownika (FolderAccess.FullPath).
+                return FolderAccess.FullPath(Path.IsPathRooted(text) ? text : Path.Combine(basePath, text));
             }
             catch (Exception e) when (e is ArgumentException || e is NotSupportedException || e is PathTooLongException || e is IOException)
             {

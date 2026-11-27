@@ -63,12 +63,31 @@ namespace LokalneAI.Harness.Tools
             return folders;
         }
 
-        /// <summary>Folder dla ścieżki: sam folder, gdy istnieje albo nie ma rozszerzenia; dla pliku — folder nadrzędny.</summary>
+        /// <summary>
+        /// Folder dla ścieżki: sam folder, gdy istnieje albo nie ma rozszerzenia; dla pliku — folder nadrzędny. Ścieżki do innego komputera
+        /// (<c>\\serwer\udział\…</c>) rozstrzyga sam napis: sprawdzenie na dysku przed zgodą użytkownika połączyłoby Windows z tym serwerem
+        /// i wysłało mu skrót hasła użytkownika (audyt 2026-11-27, PLIKI-1).
+        /// </summary>
         internal static string FolderOf(string path)
         {
             try
             {
-                var full = Path.GetFullPath(Environment.ExpandEnvironmentVariables(path.Trim().Trim('"')));
+                var text = Environment.ExpandEnvironmentVariables(path.Trim().Trim('"'));
+                if (IsNetworkPath(text))
+                {
+                    var network = NormalizeNetwork(text);
+                    if (network == null)
+                    {
+                        return null;
+                    }
+
+                    var parts = network.Substring(2).Split('\\');
+                    return parts.Length > 2 && parts[parts.Length - 1].LastIndexOf('.') > 0
+                        ? network.Substring(0, network.LastIndexOf('\\'))
+                        : network;
+                }
+
+                var full = Path.GetFullPath(text);
                 var folder = Directory.Exists(full) || !Path.HasExtension(full) ? full : Path.GetDirectoryName(full);
                 return Normalize(folder);
             }
@@ -78,12 +97,78 @@ namespace LokalneAI.Harness.Tools
             }
         }
 
+        /// <summary>Ścieżka do innego komputera: zaczyna się od <c>\\</c> albo <c>//</c> (także ścieżki urządzeń <c>\\?\</c>, <c>\\.\</c>).</summary>
+        internal static bool IsNetworkPath(string path)
+        {
+            var text = (path ?? "").TrimStart().TrimStart('"', '\'');
+            return text.Length >= 2 && (text[0] == '\\' || text[0] == '/') && (text[1] == '\\' || text[1] == '/');
+        }
+
+        /// <summary>
+        /// Ścieżka sieciowa w jednej postaci (<c>\\serwer\udział\folder</c>, bez końcowego ukośnika, z rozwiniętymi <c>.</c> i <c>..</c>)
+        /// wyłącznie działaniami na napisie — bez <see cref="Path.GetFullPath(string)"/>, które dla nazw z „~” pyta dysk. Null, gdy brak nazwy serwera.
+        /// </summary>
+        internal static string NormalizeNetwork(string path)
+        {
+            var text = (path ?? "").Trim().Trim('"', '\'').Replace('/', '\\');
+            if (!text.StartsWith("\\\\", StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            var kept = new List<string>();
+            foreach (var raw in text.Substring(2).Split('\\'))
+            {
+                // Windows obcina spacje i kropki z końca członu nazwy — porównujemy to, co naprawdę zostanie otwarte.
+                var part = raw.TrimEnd(' ');
+                if (part != "." && part != "..")
+                {
+                    part = part.TrimEnd('.', ' ');
+                }
+
+                if (part.Length == 0 || part == ".")
+                {
+                    continue;
+                }
+
+                if (part == "..")
+                {
+                    if (kept.Count > 2)
+                    {
+                        kept.RemoveAt(kept.Count - 1); // nigdy ponad \\serwer\udział
+                    }
+
+                    continue;
+                }
+
+                kept.Add(part);
+            }
+
+            return kept.Count == 0 || kept[0].IndexOfAny(new[] { '?', '*', ':' }) >= 0 || kept[0] == "." ? null : "\\\\" + string.Join("\\", kept);
+        }
+
+        /// <summary>Pełna ścieżka: lokalna przez <see cref="Path.GetFullPath(string)"/>, sieciowa po samym napisie (<see cref="NormalizeNetwork"/>).</summary>
+        internal static string FullPath(string path)
+        {
+            if (!IsNetworkPath(path))
+            {
+                return Path.GetFullPath(path);
+            }
+
+            return NormalizeNetwork(path) ?? throw new ArgumentException("Niezrozumiała ścieżka sieciowa: " + path);
+        }
+
         /// <summary>Pełna ścieżka bez końcowego ukośnika (poza „C:\”).</summary>
         internal static string Normalize(string folder)
         {
             if (string.IsNullOrWhiteSpace(folder))
             {
                 return null;
+            }
+
+            if (IsNetworkPath(folder))
+            {
+                return NormalizeNetwork(folder);
             }
 
             var full = Path.GetFullPath(folder);

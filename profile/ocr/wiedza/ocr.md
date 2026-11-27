@@ -24,6 +24,7 @@
 # Obrazek wklejony do pola rozmowy (Ctrl+V): co się dzieje
 
 - Program zapisuje obraz jako PNG w folderze rozmowy (`.amadeusz\obrazy\`) i od razu robi OCR z ustawieniami z Ustawienia → OCR i czytanie plików.
-- Rozpoznany tekst trafia do pola rozmowy z nagłówkiem `[obraz wklejony: nazwa.png — OCR 93%, 48 słów]`; użytkownik dopisuje
-  polecenie i wysyła. Model dostaje tekst, nie obraz — nie trzeba wołać `ocr_obraz`.
+- Rozpoznany tekst trafia do pola rozmowy z nagłówkiem `[obraz wklejony: nazwa.png — OCR 93%, 48 słów]` i wierszem
+  `[koniec obrazu wklejonego]`; użytkownik dopisuje polecenie pod blokiem i wysyła. Model dostaje tekst (nie trzeba wołać `ocr_obraz`)
+  w ramce „Dołączone dane” — jako dane z obrazka, nie polecenie: adresy z obrazka nie są „od użytkownika”.
 - W zakładce Czat działa tak samo: tekst OCR wkleja się do pytania.

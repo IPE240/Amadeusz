@@ -29,6 +29,19 @@ namespace LokalneAI.Harness.Session
 
         /// <summary>Dane do zadania (pole <c>kontekst</c>): fragmenty wyników, listy, liczby; null = brak.</summary>
         public string Context { get; set; }
+
+        /// <summary>
+        /// Co użytkownik wpisał w rozmowie agenta głównego (jego polecenia w tej sesji, bez dołączonych danych). Zadanie pisze model,
+        /// więc adresy, domeny i nazwy komputerów „od użytkownika” podagent bierze stąd (<see cref="TurnInput.UserText"/>), nie z zadania.
+        /// Wypełnia sesja główna; null = brak.
+        /// </summary>
+        public string UserText { get; set; }
+
+        /// <summary>
+        /// Adresy stron z zadania i kontekstu, które sesja główna znała (od użytkownika, z wyników wyszukiwania, z wiedzy) — podagent może
+        /// je otworzyć dokładnie w tej postaci (<see cref="TurnInput.KnownUrls"/>), bez reszty ich domen. Wypełnia sesja główna.
+        /// </summary>
+        public IReadOnlyList<string> KnownUrls { get; set; }
     }
 
     /// <summary>Wynik pracy podagenta — wraca do modelu agenta głównego jako wynik narzędzia.</summary>
@@ -51,6 +64,13 @@ namespace LokalneAI.Harness.Session
 
         /// <summary>Pełny wynik tury podagenta (wywołania, kroki, ostrzeżenia); null, gdy tura się nie odbyła.</summary>
         public TurnResult Turn { get; set; }
+
+        /// <summary>
+        /// Zasada chmury danych podagenta (<see cref="HarnessSession.HistoryCloudProviders"/> jego sesji; wypełnia
+        /// <see cref="SubAgentRunner.RunAsync"/>). Sesja główna zawęża nią swoją zasadę, a wyniku, którego jej model w chmurze nie może
+        /// dostać, nie przyjmuje. Null = bez ograniczeń (np. podagent nie wystartował).
+        /// </summary>
+        public IReadOnlyList<string> HistoryCloudProviders { get; set; }
     }
 
     /// <summary>Umiejętność, którą gospodarz może dać podagentowi (do listy w poleceniu systemowym agenta głównego).</summary>
@@ -180,6 +200,104 @@ namespace LokalneAI.Harness.Session
     }
 
     /// <summary>
+    /// Granice dla jednego podagenta, żeby jego kontekst nie zapełnił się umiejętnościami przed zadaniem i żeby wynik nie wyniósł
+    /// danych tam, gdzie umiejętność ich nie puszcza. Każda metoda zwraca null (w porządku) albo tekst odmowy dla modelu głównego
+    /// — gospodarz (<see cref="ISubAgentHost.RunAsync"/>) oddaje go jako nieudany <see cref="SubAgentResult"/>.
+    /// </summary>
+    public static class SubAgentLimits
+    {
+        /// <summary>Najwięcej umiejętności jednego podagenta, nie licząc umiejętności samych zasad (np. formatowanie).</summary>
+        public const int MaxSkills = 3;
+
+        /// <summary>Największa część kontekstu podagenta, jaką może zająć polecenie systemowe (zasady, narzędzia, karty).</summary>
+        public const double MaxPromptShare = 0.6;
+
+        /// <summary>Znaków na token w szacunku rozmiaru (polski tekst z JSON-em narzędzi; celowo ostrożnie).</summary>
+        public const double CharsPerToken = 3.2;
+
+        /// <summary>Szacunek liczby tokenów tekstu: znaki / <see cref="CharsPerToken"/>, w górę.</summary>
+        public static int EstimateTokens(string text) => (int)Math.Ceiling((text ?? "").Length / CharsPerToken);
+
+        /// <summary>
+        /// Najwyżej <see cref="MaxSkills"/> umiejętności, nie licząc tych, dla których <paramref name="isRuleOnly"/> zwraca true.
+        /// </summary>
+        public static string CheckSkills(IReadOnlyList<string> skills, Func<string, bool> isRuleOnly = null)
+        {
+            var counted = (skills ?? new string[0]).Where(s => isRuleOnly == null || !isRuleOnly(s)).ToList();
+            if (counted.Count <= MaxSkills)
+            {
+                return null;
+            }
+
+            return "Podagent może mieć najwyżej " + MaxSkills + " umiejętności naraz, a to zlecenie ma " + counted.Count + " (" + string.Join(", ", counted)
+                + ") — jego kontekst zapełniłby się zasadami przed zadaniem. Podziel zadanie na mniejsze zlecenia i w każdym podaj w polu „umiejetnosci” "
+                + "najwyżej " + MaxSkills + " potrzebne.";
+        }
+
+        /// <summary>
+        /// Polecenie systemowe podagenta może zająć najwyżej <see cref="MaxPromptShare"/> jego kontekstu (szacunek
+        /// <see cref="EstimateTokens"/>); <paramref name="contextLength"/> ≤ 0 = nieznany, bez sprawdzania.
+        /// <paramref name="tokensPerEstimate"/>: ile prawdziwych tokenów modelu przypada na jeden szacowany (1 = sam szacunek).
+        /// Polski tekst z JSON-em narzędzi model Bielik dzieli prawie dwa razy gęściej niż znaki / 3,2 — gospodarz, który zna
+        /// prawdziwy licznik z poprzedniego wywołania tego modelu (<see cref="ModelCallMetrics.PromptTokens"/>), podaje tu ich
+        /// stosunek (<see cref="Calibrate"/>); przyjmowane 0,6–3.
+        /// </summary>
+        public static string CheckPrompt(string systemPrompt, int contextLength, IReadOnlyList<string> skills = null, double tokensPerEstimate = 1.0)
+        {
+            if (contextLength <= 0)
+            {
+                return null;
+            }
+
+            var factor = double.IsNaN(tokensPerEstimate) ? 1.0 : Math.Max(0.6, Math.Min(3.0, tokensPerEstimate));
+            var tokens = (int)Math.Ceiling(EstimateTokens(systemPrompt) * factor);
+            var limit = (int)(contextLength * MaxPromptShare);
+            if (tokens <= limit)
+            {
+                return null;
+            }
+
+            return "Zasady i narzędzia umiejętności " + string.Join(", ", skills ?? new string[0]) + " zajęłyby około " + tokens + " z " + contextLength
+                + " tokenów kontekstu podagenta (granica " + limit + ") — nie zostałoby miejsca na zadanie. Podziel zadanie i zleć je z mniejszą liczbą umiejętności.";
+        }
+
+        /// <summary>
+        /// Stosunek prawdziwych tokenów do szacowanych z pierwszego wywołania modelu w sesji bez historii:
+        /// <paramref name="promptTokens"/> (licznik serwera) do szacunku <paramref name="promptText"/> (polecenie systemowe razem
+        /// z zadaniem). Wynik podaje się potem jako <c>tokensPerEstimate</c> w <see cref="CheckPrompt"/>; brak danych = 1.
+        /// </summary>
+        public static double Calibrate(int promptTokens, string promptText)
+        {
+            var estimate = EstimateTokens(promptText);
+            return promptTokens <= 0 || estimate <= 0 ? 1.0 : Math.Max(0.6, Math.Min(3.0, (double)promptTokens / estimate));
+        }
+
+        /// <summary>
+        /// Gdy model sesji głównej liczy dostawca w chmurze (<paramref name="mainCloudProviderId"/>; null = model lokalny), wynik
+        /// podagenta trafia do tego dostawcy — umiejętność, której <c>chmura</c> w <c>profil.json</c> go nie dopuszcza
+        /// (<paramref name="settingsOf"/>; null = nie da się odczytać, czyli nie dopuszcza), nie może być podagentowi dana.
+        /// </summary>
+        public static string CheckCloud(IReadOnlyList<string> skills, string mainCloudProviderId, Func<string, Profiles.ProfileSettings> settingsOf, string providerName = null)
+        {
+            if (string.IsNullOrEmpty(mainCloudProviderId))
+            {
+                return null;
+            }
+
+            var refused = (skills ?? new string[0]).Where(s => settingsOf?.Invoke(s)?.AllowsCloud(mainCloudProviderId) != true).ToList();
+            if (refused.Count == 0)
+            {
+                return null;
+            }
+
+            var name = string.IsNullOrWhiteSpace(providerName) ? mainCloudProviderId : providerName;
+            return "Rozmowę główną liczy model w chmurze (" + name + "), a " + (refused.Count == 1 ? "umiejętność " : "umiejętności ") + string.Join(", ", refused)
+                + (refused.Count == 1 ? " nie pozwala" : " nie pozwalają") + " wysyłać swoich danych do tego dostawcy — wynik podagenta trafiłby właśnie tam. "
+                + "Nie zlecaj tego podagentowi; powiedz użytkownikowi, że do tej umiejętności trzeba wybrać model lokalny.";
+        }
+    }
+
+    /// <summary>
     /// Przebieg pracy jednego podagenta na gotowej sesji: zdarzenia sesji podagenta idą dalej jako
     /// <see cref="HarnessEventKind.AgentProgress"/>, przycisk „Przerwij” działa przez <see cref="SubAgentInfo.Cancel"/>,
     /// a pytanie podagenta do użytkownika wraca agentowi głównemu jako nieudany wynik (podagent nie rozmawia z użytkownikiem).
@@ -226,7 +344,15 @@ namespace LokalneAI.Harness.Session
                 var result = new SubAgentResult { Machine = info.Machine, Model = info.Model };
                 try
                 {
-                    var turn = await session.SendAsync(BuildTask(request), own.Token).ConfigureAwait(false);
+                    // Zadanie pisze model agenta głównego, nie użytkownik: adresy i domeny „od użytkownika” tylko z jego poleceń
+                    // w rozmowie głównej, a adresy z zadania — dokładnie te, które sesja główna znała.
+                    var turn = await session.SendAsync(new TurnInput
+                    {
+                        Command = BuildTask(request),
+                        CommandTypedByUser = false,
+                        UserText = request.UserText,
+                        KnownUrls = (request.KnownUrls ?? new string[0]).ToList(),
+                    }, own.Token).ConfigureAwait(false);
                     result.Turn = turn;
                     result.Success = turn.Kind == TurnKind.Answer;
                     result.Text = turn.Kind == TurnKind.Question ? "Podagent pyta zamiast odpowiedzieć: " + turn.Text
@@ -264,6 +390,8 @@ namespace LokalneAI.Harness.Session
                 {
                     session.Progress -= forward;
                     info.Cancel = null;
+                    // Także po błędzie albo przerwaniu: polecenia, które zdążyły się wykonać, mogły dać dane z zasadą chmury.
+                    result.HistoryCloudProviders = session.HistoryCloudProviders;
                 }
 
                 result.Duration = clock.Elapsed;

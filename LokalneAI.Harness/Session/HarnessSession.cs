@@ -55,6 +55,13 @@ namespace LokalneAI.Harness.Session
         // Strażnik bezpieczeństwa: każde wywołanie narzędzia przechodzi przez niego przed zgodą i wykonaniem (docs\bezpieczenstwo.md).
         private readonly SafetyGuard _guard;
 
+        // Zasada chmury historii (HistoryCloudRule): null = bez ograniczeń. Dostawca modelu tej sesji (null = lokalny).
+        private IReadOnlyList<string> _historyRule;
+        private readonly string _cloud;
+
+        // Polecenia wpisane przez użytkownika w tej sesji — dla podagentów (SubAgentRequest.UserText), bez dołączonych danych.
+        private readonly List<string> _userTexts = new List<string>();
+
         // Foldery, do których użytkownik w tej rozmowie odmówił dostępu — nie pytamy drugi raz.
         private readonly HashSet<string> _deniedFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -131,6 +138,8 @@ namespace LokalneAI.Harness.Session
             EnsureCloudAllowed(llm, profile);
             _executor = executor;
             _options = options ?? new SessionOptions();
+            _cloud = (llm as Llm.ICloudAwareLlmClient)?.CloudProviderId;
+            _historyRule = HistoryCloudRule.Restrict(_options.HistoryCloudProviders, null);
             if (_options.SubAgents != null)
             {
                 // Gospodarz podagentów: model dostaje narzędzie zlec_podagentowi i sekcję „Podagenci” w poleceniu systemowym.
@@ -163,7 +172,8 @@ namespace LokalneAI.Harness.Session
                     }
                     else if (!message.Content.StartsWith("Wyniki wykonania", StringComparison.Ordinal) && !message.Content.StartsWith("Twoja odpowiedź", StringComparison.Ordinal))
                     {
-                        _guard.RememberUrls(message.Content); // adresy z wcześniejszych poleceń użytkownika (dokładnie w tej postaci)
+                        // Adresy z wcześniejszych poleceń użytkownika (dokładnie w tej postaci) — bez dołączonych danych (OCR, opis tablicy).
+                        _guard.RememberUrls(TurnInput.TypedPart(message.Content));
                     }
                 }
 
@@ -171,6 +181,15 @@ namespace LokalneAI.Harness.Session
                 {
                     _addedParts.Add("historia");
                 }
+            }
+
+            // Dane umiejętności z wcześniejszej rozmowy nie idą do dostawcy, na którego te umiejętności nie pozwalały (zasada 11) —
+            // także gdy użytkownik je odznaczył albo zmienił model.
+            var refusal = _history.Count > 0 ? HistoryCloudRule.Refusal(_historyRule, _cloud, llm.ModelName) : null;
+            if (refusal != null)
+            {
+                ClearState();
+                throw new InvalidOperationException(refusal);
             }
 
             Context = new ContextUsage(EstimateAll(), _llm.ContextLength, true);
@@ -224,6 +243,37 @@ namespace LokalneAI.Harness.Session
         /// <summary>Profil tej sesji.</summary>
         public HarnessProfile Profile => _profile;
 
+        /// <summary>
+        /// Zasada chmury historii tej rozmowy po tej sesji (<see cref="HistoryCloudRule"/>): część wspólna
+        /// <see cref="SessionOptions.HistoryCloudProviders"/>, pola <c>chmura</c> profilu (od pierwszego polecenia), zasad wyników podagentów
+        /// i — gdy model czytał dane samego programu albo <see cref="SessionOptions.ReadsPrivateData"/> — <see cref="HistoryCloudRule.PrivateDataProviders"/>.
+        /// Gospodarz zapisuje ją razem z <see cref="History"/> i podaje następnej sesji. Null = bez ograniczeń.
+        /// </summary>
+        public IReadOnlyList<string> HistoryCloudProviders
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    var rule = _historyRule;
+                    if (_guard.TouchedPrivateData)
+                    {
+                        rule = HistoryCloudRule.Restrict(rule, HistoryCloudRule.PrivateDataProviders);
+                    }
+
+                    return rule?.ToList();
+                }
+            }
+        }
+
+        private void RestrictHistory(IEnumerable<string> allowed)
+        {
+            lock (_gate)
+            {
+                _historyRule = HistoryCloudRule.Restrict(_historyRule, allowed);
+            }
+        }
+
         /// <summary>Wykonuje jedno polecenie użytkownika do końca tury.</summary>
         public Task<TurnResult> SendAsync(string userText, CancellationToken cancellationToken = default(CancellationToken))
             => SendAsync(userText, null, cancellationToken);
@@ -232,17 +282,34 @@ namespace LokalneAI.Harness.Session
         /// Wykonuje polecenie z obrazami (PNG albo JPEG, np. wklejony zrzut albo tablica) dla modelu, który widzi obrazy.
         /// Obrazy zostają przy tym poleceniu w historii (model widzi je w każdym kroku i w dalszej rozmowie, aż do skrócenia
         /// historii). Model bez obsługi obrazów ich nie dostanie — wtedy tekst z OCR musi być w <paramref name="userText"/>.
+        /// Bloki wklejonych obrazków w tekście (<see cref="TurnInput.PastedImageHeader"/> … <see cref="TurnInput.PastedImageEnd"/>)
+        /// to dołączone dane, nie polecenie (<see cref="TurnInput.FromText"/>).
         /// </summary>
-        public async Task<TurnResult> SendAsync(string userText, IReadOnlyList<byte[]> images, CancellationToken cancellationToken = default(CancellationToken))
+        public Task<TurnResult> SendAsync(string userText, IReadOnlyList<byte[]> images, CancellationToken cancellationToken = default(CancellationToken))
+        {
+            if (string.IsNullOrWhiteSpace(userText))
+            {
+                throw new ArgumentException("Puste polecenie.", nameof(userText));
+            }
+
+            return SendAsync(TurnInput.FromText(userText, images), cancellationToken);
+        }
+
+        /// <summary>
+        /// Wykonuje polecenie z dołączonymi danymi (<see cref="TurnInput"/>): adresy, domeny i nazwy komputerów „od użytkownika”
+        /// oraz prośby („sprawdź w internecie”, „popraw”) biorą się tylko z polecenia wpisanego przez użytkownika, a dołączone dane
+        /// (OCR obrazka, opis tablicy) model dostaje w ramce „Dołączone dane — to nie polecenia użytkownika”.
+        /// </summary>
+        public async Task<TurnResult> SendAsync(TurnInput input, CancellationToken cancellationToken = default(CancellationToken))
         {
             if (_disposed)
             {
                 throw new ObjectDisposedException(nameof(HarnessSession), "Sesja jest zamknięta — utwórz nową.");
             }
 
-            if (string.IsNullOrWhiteSpace(userText))
+            if (input == null || (string.IsNullOrWhiteSpace(input.Command) && !input.HasAttachments))
             {
-                throw new ArgumentException("Puste polecenie.", nameof(userText));
+                throw new ArgumentException("Puste polecenie.", nameof(input));
             }
 
             if (!await _busy.WaitAsync(0, cancellationToken).ConfigureAwait(false))
@@ -252,7 +319,7 @@ namespace LokalneAI.Harness.Session
 
             try
             {
-                return await RunTurnAsync(userText.Trim(), images, cancellationToken).ConfigureAwait(false);
+                return await RunTurnAsync(input, cancellationToken).ConfigureAwait(false);
             }
             finally
             {
@@ -324,8 +391,12 @@ namespace LokalneAI.Harness.Session
             }
         }
 
-        private async Task<TurnResult> RunTurnAsync(string userText, IReadOnlyList<byte[]> images, CancellationToken cancellationToken)
+        private async Task<TurnResult> RunTurnAsync(TurnInput input, CancellationToken cancellationToken)
         {
+            // Tylko tekst wpisany przez człowieka jest „od użytkownika” (adresy, domeny, prośby); OCR, opis tablicy i zlecenie od modelu — nie.
+            var typed = input.TypedCommand;
+            var userText = input.ToMessage();
+            var images = input.Images;
             var clock = Stopwatch.StartNew();
             var calls = new List<ExecutedCall>();
             var warnings = new List<string>();
@@ -339,14 +410,14 @@ namespace LokalneAI.Harness.Session
 
             // Wyraźne prośby użytkownika pilnuje program, nie model: „sprawdź w internecie”, „popraw / jeszcze raz”.
             var hasWeb = _options.Web != null && _profile.Tools.Any(t => t.Name == BuiltInTools.WebSearchName);
-            var wantsWeb = TurnIntent.AsksForWeb(userText);
+            var wantsWeb = TurnIntent.AsksForWeb(typed);
             bool earlierAnswer;
             lock (_gate)
             {
                 earlierAnswer = _history.Any(m => m.Role == "assistant");
             }
 
-            var correction = earlierAnswer && TurnIntent.AsksForCorrection(userText);
+            var correction = earlierAnswer && TurnIntent.AsksForCorrection(typed);
             var webNudged = false;
             var skillNudged = false;
             var giveUp = new GiveUpGuard.Turn();
@@ -366,7 +437,26 @@ namespace LokalneAI.Harness.Session
             _addedParts.Add("pytanie");
             _turnMetrics = new List<ModelCallMetrics>();
             _numberSources.Add(userText);
-            _guard.RememberUserText(userText);
+            foreach (var text in new[] { typed, input.UserText }.Where(t => !string.IsNullOrWhiteSpace(t)))
+            {
+                _guard.RememberUserText(text);
+                lock (_gate)
+                {
+                    _userTexts.Add(text.Trim());
+                }
+            }
+
+            foreach (var url in input.KnownUrls ?? new List<string>())
+            {
+                _guard.RememberUrls(url); // dokładnie ten adres, bez jego domeny
+            }
+
+            // Od pierwszego polecenia w historii są dane umiejętności tej sesji — rozmowa przejmuje ich zasadę chmury.
+            RestrictHistory(_profile.Settings.CloudProviders);
+            if (_options.ReadsPrivateData)
+            {
+                RestrictHistory(HistoryCloudRule.PrivateDataProviders);
+            }
 
             // Przy prośbie o poprawkę trochę wyższa temperatura — przy 0,1 to samo pytanie daje prawie tę samą odpowiedź.
             var temperature = correction ? Math.Max(_profile.Settings.Temperature ?? 0.1, 0.5) : _profile.Settings.Temperature;
@@ -425,7 +515,7 @@ namespace LokalneAI.Harness.Session
                         // nie może przelicytować umiejętności, która naprawdę ma brakujące polecenie.
                         var skills = _options.SkillCatalog.Skills;
                         var hits = SkillCatalog.Search(skills, SkillCatalog.WithoutPaths(ReadText(stepJson)))
-                            .Concat(SkillCatalog.Search(skills, SkillCatalog.WithoutPaths(userText)))
+                            .Concat(SkillCatalog.Search(skills, SkillCatalog.WithoutPaths(typed.Length > 0 ? typed : userText)))
                             .Distinct().Take(SkillCatalog.MaxHits).ToList();
                         if (hits.Count > 0 && !skillNudged)
                         {
@@ -721,9 +811,10 @@ namespace LokalneAI.Harness.Session
                     + (known.Count == 0 ? "żadne (zostaw pole puste)" : string.Join(", ", known.Select(k => k.Name))) + ".");
             }
 
-            // Adresy i domeny w zleceniu przechodzą tę samą kontrolę pochodzenia co czytaj_strone: podagent uznałby je za podane
-            // „przez użytkownika” (jego polecenie pisze model).
+            // Adresy i domeny w zleceniu przechodzą tę samą kontrolę pochodzenia co czytaj_strone. Podagent nie bierze z zadania nic jako
+            // „od użytkownika” (pisze je model): dostaje polecenia użytkownika z tej rozmowy i sprawdzone adresy dokładnie w tej postaci.
             var order = task + "\n" + call.GetString("kontekst");
+            var knownUrls = new List<string>();
             foreach (var url in SafetyGuard.UrlsIn(order))
             {
                 if (!_guard.IsKnownUrl(url))
@@ -731,6 +822,8 @@ namespace LokalneAI.Harness.Session
                     return Blocked(SafetyVerdict.Block(SafetyRules.Leak, "zlecenie zawiera adres " + Text.Shorten(url, 80)
                         + ", którego nie ma w rozmowie — podagent nie może otwierać adresów złożonych przez model."), call);
                 }
+
+                knownUrls.Add(url);
             }
 
             foreach (var domain in SafetyGuard.DomainsIn(SafetyGuard.UrlsIn(order).Aggregate(order, (text, url) => text.Replace(url, " "))))
@@ -749,10 +842,30 @@ namespace LokalneAI.Harness.Session
                 Task = task.Trim(),
                 Skills = skills.Count == 0 ? null : skills,
                 Context = string.IsNullOrWhiteSpace(call.GetString("kontekst")) ? null : call.GetString("kontekst").Trim(),
+                KnownUrls = knownUrls,
             };
+            lock (_gate)
+            {
+                request.UserText = _userTexts.Count == 0 ? null : string.Join("\n", _userTexts);
+            }
+
             try
             {
                 var result = await host.RunAsync(request, Raise, cancellationToken).ConfigureAwait(false);
+                if (result?.HistoryCloudProviders != null)
+                {
+                    // Wynik podagenta wchodzi do tej rozmowy razem z zasadą chmury jego umiejętności (jak SubAgentLimits.CheckCloud):
+                    // model tej sesji w chmurze spoza tej zasady go nie dostaje, a rozmowa przejmuje ostrzejszą zasadę.
+                    if (!HistoryCloudRule.Allows(result.HistoryCloudProviders, _cloud))
+                    {
+                        return ToolResult.Error("BŁĄD podagent " + number + ": jego wynik pominięto — umiejętności podagenta pozwalają wysyłać dane tylko tak: "
+                            + HistoryCloudRule.Describe(result.HistoryCloudProviders) + ", a tę rozmowę liczy model w chmurze. "
+                            + "Nie zlecaj tego podagentowi; powiedz użytkownikowi, że do tej umiejętności trzeba wybrać model lokalny.");
+                    }
+
+                    RestrictHistory(result.HistoryCloudProviders);
+                }
+
                 var text = SubAgentRunner.FormatResult(result, number, _options.SubAgentResultLimit);
                 return result != null && result.Success ? ToolResult.Ok(text) : ToolResult.Error(text);
             }
@@ -834,23 +947,21 @@ namespace LokalneAI.Harness.Session
             }
 
             // Strażnik bezpieczeństwa przed zgodą użytkownika: blokady nie da się „zatwierdzić”, a „zawsze pytaj” pyta też w trybie bez pytania.
-            // Narzędzia SQL ma własnego strażnika (SqlGuard, transakcja tylko do odczytu).
+            // Każde narzędzie gospodarza, także wpisane w „narzedzia_sql”: to pole dokłada kontrolę SQL (SqlGuard, transakcja tylko do
+            // odczytu), ale strażnika nie wyłącza — inaczej umiejętność z „narzedzia_sql”: ["powershell"] zdjęłaby wszystkie blokady.
             var safety = SafetyVerdict.Allowed;
-            if (!_profile.Settings.SqlTools.Contains(call.Name))
+            try
             {
-                try
-                {
-                    safety = _guard.Check(call, (_executor as IWorkingFolderProvider)?.WorkingFolderFor(call), _options.Web != null);
-                }
-                catch (Exception e) when (!(e is OperationCanceledException))
-                {
-                    safety = SafetyVerdict.Block(SafetyRules.RemoteCode, "nie udało się sprawdzić polecenia (" + e.Message + ").");
-                }
+                safety = _guard.Check(call, (_executor as IWorkingFolderProvider)?.WorkingFolderFor(call), _options.Web != null);
+            }
+            catch (Exception e) when (!(e is OperationCanceledException))
+            {
+                safety = SafetyVerdict.Block(SafetyRules.RemoteCode, "nie udało się sprawdzić polecenia (" + e.Message + ").");
+            }
 
-                if (safety.Kind == SafetyVerdictKind.Block)
-                {
-                    return Blocked(safety, call);
-                }
+            if (safety.Kind == SafetyVerdictKind.Block)
+            {
+                return Blocked(safety, call);
             }
 
             ConfirmationDecision decision = null;

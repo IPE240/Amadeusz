@@ -1,6 +1,6 @@
-# Instalacja Amadeusza: instaluj.bat, bez administratora
+# Instalacja Amadeusza: instaluj.bat, zgoda administratora (UAC)
 
-Z paczki: rozpakuj `Amadeusz-<wersja>.zip`, uruchom `instaluj.bat`, poczekaj na „Gotowe”. Z repozytorium: `instalator\instaluj.bat` (sam zbuduje program, potrzebny .NET SDK 10). Prawa administratora nie są potrzebne. Program trafia do `%LOCALAPPDATA%\Programs\LokalneAI`, skróty „Amadeusz” w menu Start i na pulpicie. Instalator instaluje też Ollamę i pyta o modele. Aktualizacja: nowa paczka i `instaluj.bat` jeszcze raz — ustawienia, historia, hasła, klucze i notatki zostają. Odinstalowanie: Ustawienia Windows → Aplikacje → Amadeusz (LokalneAI); Ollama i modele zostają.
+Z paczki: sprawdź sumę (`Get-FileHash .\Amadeusz-<wersja>.zip -Algorithm SHA256`) i porównaj z sumą podaną innym kanałem niż zip, rozpakuj `Amadeusz-<wersja>.zip`, uruchom `instaluj.bat`, poczekaj na „Gotowe”. Z repozytorium: `instalator\instaluj.bat` (sam zbuduje program, potrzebny .NET SDK 10). Kopiowanie programu wymaga zgody administratora (okienko UAC). Program trafia do `%ProgramFiles%\Amadeusz` (inny folder: `-Folder`), dane ze starej instalacji w `%LOCALAPPDATA%\Programs\LokalneAI` są przenoszone, skróty „Amadeusz” w menu Start i na pulpicie. Instalator instaluje też Ollamę i pyta o modele. Aktualizacja: nowa paczka i `instaluj.bat` jeszcze raz — ustawienia, historia, hasła, klucze i notatki zostają. Odinstalowanie: Ustawienia Windows → Aplikacje → Amadeusz (LokalneAI); Ollama i modele zostają.
 
 # Wybór modeli przy instalacji (lista, karta graficzna, -Model, -BezPytan)
 

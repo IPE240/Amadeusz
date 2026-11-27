@@ -58,6 +58,21 @@ internal static class Przepisy
         }
     }
 
+    // Sekcja 11: folder profilu tylko do odczytu — wiedza do folderu użytkownika.
+    public static async Task<HarnessProfile> AktualizujWiedzeUzytkownika(string profileFolder)
+    {
+        var userKnowledge = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MojProgram", "wiedza", "moj_program");
+        var result = await Task.Run(() => KnowledgeSync.SyncAsync(new KnowledgeSyncOptions
+        {
+            ProfileFolder = profileFolder,                       // stąd zrodla.json
+            KnowledgeFolder = userKnowledge,                     // pliki do userKnowledge\zrodla\…
+            CacheFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MojProgram", "repo"),
+            SourcesOverridePath = null,                          // albo plik użytkownika używany ZAMIAST zrodla.json profilu
+        }));
+        var profile = HarnessProfile.Load(profileFolder, new[] { userKnowledge });
+        return profile;   // result.Errors: jak wyżej; wiedza z folderu użytkownika działa od tej sesji
+    }
+
     // Zastępstwa programu gospodarza.
     public static int Pytania;
 

@@ -45,13 +45,14 @@ public partial class HarnessView
                 continue;
             }
 
-            var folder = Path.Combine(_context.ProfilesRoot, name);
+            var folder = ProfilesFolder.FolderOf(name);
             if (CloudViewModel.SafeSettings(folder) is not { } settings || !settings.AllowsCloud(cloud))
             {
                 continue; // np. amadeusz i cde przy GPT/Gemini — nowa sesja i tak by odmówiła
             }
 
-            entries.Add(new SkillCatalogEntry(name, CloudViewModel.SafeDescription(folder) ?? "", ReadTools(folder), ReadCard(folder)));
+            // Polecenia tylko wtedy, gdy program umie je wykonać — inaczej umiejętność jest w katalogu jako sama wiedza.
+            entries.Add(new SkillCatalogEntry(name, CloudViewModel.SafeDescription(folder) ?? "", HasExecutor(name, settings) ? ReadTools(folder) : [], ReadCard(folder)));
         }
 
         return entries.Count == 0 ? null : new CodeSkillCatalog(this, entries);

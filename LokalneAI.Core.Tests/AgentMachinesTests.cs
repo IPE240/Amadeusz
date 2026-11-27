@@ -190,8 +190,9 @@ public sealed class AgentMachinesTests : IDisposable
         {
             AgentMachines =
             [
-                new AgentMachineSetting { Address = "PC-A", Enabled = false },
+                new AgentMachineSetting { Address = "PC-A", Enabled = false, ConfirmedFingerprint = Odcisk('A') },
                 new AgentMachineSetting { Address = "PC-B" },
+                new AgentMachineSetting { Address = "PC-C", Enabled = true, ConfirmedFingerprint = Odcisk('C') },
             ],
             PreferredModel = "  qwen3.5:9b ",
             AllowedModels = ["qwen3.5:9b", "QWEN3.5:9B", " ", "gemma4:12b"],
@@ -199,11 +200,107 @@ public sealed class AgentMachinesTests : IDisposable
         }.Normalize();
 
         Assert.False(settings.AgentMachines[0].Enabled); // odznaczony zostaje na liście, ale nic do niego nie idzie
-        Assert.True(settings.AgentMachines[1].Enabled); // nowy wiersz jest zaznaczony
+        Assert.False(settings.AgentMachines[1].Enabled); // nowy wiersz jest odznaczony (decyzja z 2026-11-27)
+        Assert.True(settings.AgentMachines[2].Enabled); // potwierdzony i zaznaczony
+        Assert.False(new AgentMachineSetting().Enabled);
         Assert.Equal("qwen3.5:9b", settings.PreferredModel);
         Assert.Equal(["qwen3.5:9b", "gemma4:12b"], settings.AllowedModels);
         Assert.Equal(4, settings.GatewaySlots);
         Assert.Equal(0, new AppSettings().Normalize().GatewaySlots); // 0 = dobór po pamięci karty
         Assert.Null(new AppSettings { PreferredModel = " " }.Normalize().PreferredModel);
     }
+
+    private static string Odcisk(char c) => new(c, 64);
+
+    [Fact]
+    public void Potwierdzenie_PrzeniesienieZ090_OdciskZPolaczeniaPotwierdzaRazem()
+    {
+        // Ustawienia z 0.9.0: odcisk zapamiętany przy pierwszym połączeniu (gatewayPins), wiersze bez potwierdzenia.
+        var settings = new AppSettings
+        {
+            GatewayPins = new Dictionary<string, string> { ["pc-a:11435"] = Odcisk('a'), ["10.0.0.50:12000"] = Odcisk('5') },
+            AgentMachines =
+            [
+                new AgentMachineSetting { Address = "PC-A", Enabled = true },
+                new AgentMachineSetting { Address = "PC-B", Enabled = true },
+                new AgentMachineSetting { Address = "10.0.0.50:12000", Enabled = false },
+            ],
+        }.Normalize();
+
+        Assert.True(settings.MachinesConfirmationMigrated);
+        Assert.Equal(Odcisk('A'), settings.AgentMachines[0].ConfirmedFingerprint); // łączył się w 0.9.0 = potwierdzony
+        Assert.True(settings.AgentMachines[0].Enabled);
+        Assert.Null(settings.AgentMachines[1].ConfirmedFingerprint); // nigdy się nie łączył: niepotwierdzony i odznaczony
+        Assert.False(settings.AgentMachines[1].Enabled);
+        Assert.Equal(Odcisk('5'), settings.AgentMachines[2].ConfirmedFingerprint);
+        Assert.False(settings.AgentMachines[2].Enabled); // potwierdzenie nie zaznacza samo
+
+        // Po przeniesieniu sam odcisk w gatewayPins już nie potwierdza (zapisuje go tylko świadome „Tak”).
+        settings.GatewayPins = new Dictionary<string, string>(settings.GatewayPins) { ["pc-b:11435"] = Odcisk('b') };
+        settings.AgentMachines[1].Enabled = true;
+        settings.Normalize();
+        Assert.Null(settings.AgentMachines[1].ConfirmedFingerprint);
+        Assert.False(settings.AgentMachines[1].Enabled);
+    }
+
+    [Fact]
+    public void Potwierdzenie_InnyOdciskKasuje_BrakujacyWracaDoPolaczen()
+    {
+        var settings = new AppSettings
+        {
+            MachinesConfirmationMigrated = true,
+            GatewayPins = new Dictionary<string, string> { ["pc-a:11435"] = Odcisk('B') },
+            AgentMachines =
+            [
+                new AgentMachineSetting { Address = "PC-A", Enabled = true, ConfirmedFingerprint = Odcisk('A') },
+                new AgentMachineSetting { Address = "PC-C", Enabled = true, ConfirmedFingerprint = Odcisk('c') },
+                new AgentMachineSetting { Address = "PC-D/zla/sciezka", Enabled = true, ConfirmedFingerprint = Odcisk('D') },
+            ],
+        }.Normalize();
+
+        // Zapamiętany do połączeń odcisk jest inny niż potwierdzony — trzeba porównać od nowa.
+        Assert.Null(settings.AgentMachines[0].ConfirmedFingerprint);
+        Assert.False(settings.AgentMachines[0].Enabled);
+        // Potwierdzony, a brak go w gatewayPins (np. ręcznie poprawiony plik): wraca, bo połączenia przyjmują tylko zapamiętany odcisk.
+        Assert.Equal(Odcisk('C'), settings.AgentMachines[1].ConfirmedFingerprint);
+        Assert.True(settings.AgentMachines[1].Enabled);
+        Assert.Equal(Odcisk('C'), settings.GatewayPins["pc-c:11435"]);
+        // Niepoprawny adres nie liczy.
+        Assert.False(settings.AgentMachines[2].Enabled);
+        Assert.Null(settings.AgentMachines[2].ConfirmedFingerprint);
+    }
+
+    [Fact]
+    public void Potwierdzenie_ZapisIOdczytUstawien()
+    {
+        var path = Path.Combine(_root, "ustawienia.json");
+        var store = new SettingsStore(path);
+        store.Save(new AppSettings
+        {
+            MachinesConfirmationMigrated = true,
+            AgentMachines = [new AgentMachineSetting { Address = "PC-A", Name = "PC-A", Enabled = true, ConfirmedFingerprint = Odcisk('A') }],
+        }.Normalize());
+
+        var json = File.ReadAllText(path);
+        Assert.Contains("confirmedFingerprint", json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("isConfirmed", json, StringComparison.OrdinalIgnoreCase);
+        var loaded = store.Load();
+        Assert.True(loaded.AgentMachines.Single().IsConfirmed);
+        Assert.True(loaded.AgentMachines.Single().Enabled);
+        Assert.Equal(Odcisk('A'), loaded.GatewayPins["pc-a:11435"]);
+    }
+
+    [Theory]
+    [InlineData("PC-ODS12")]
+    [InlineData(" pc-ods12 ")]
+    [InlineData("10.0.0.50")]
+    [InlineData("10.0.0.50:12000")]
+    [InlineData("10.0.0.50:11435")]
+    [InlineData("https://PC-ODS12:11435/")]
+    [InlineData("http://PC-ODS12")]
+    [InlineData("127.0.0.1:11446")]
+    [InlineData("http://127.0.0.1:11446")]
+    [InlineData("[fe80::1]:12000")]
+    public void Potwierdzenie_KluczOdciskuJakWBramie(string address)
+        => Assert.Equal(LokalneAI.Gateway.GatewayTrust.Key(new Uri(LokalneAI.Gateway.GatewayServer.NormalizeUrl(address))), AgentMachineSetting.PinKey(address));
 }

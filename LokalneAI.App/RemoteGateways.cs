@@ -34,8 +34,11 @@ internal static class RemoteGateways
     public static HttpMessageHandler Handler => Trust.SharedHandler;
 
     /// <summary>
-    /// Ustawia źródła odcisków i haseł. W kontroli bez klikania (<paramref name="trial"/>) odciski zostają w pamięci, a hasło
-    /// gościa z <c>--haslo</c> (<paramref name="trialPassword"/>) ma pierwszeństwo przed Menedżerem poświadczeń.
+    /// Ustawia źródła odcisków i haseł. Okno nie zapamiętuje odcisku samo (decyzja z 2026-11-27): z adresem bez potwierdzonego
+    /// odcisku nie łączy się wcale (ani zapytania, ani hasło), dopóki użytkownik nie porówna odcisku i nie potwierdzi go
+    /// (<see cref="AgentMachinesViewModel.ConfirmMachineAsync"/> → <see cref="GatewayTrust.Accept"/>). W kontroli bez klikania
+    /// (<paramref name="trial"/>) odciski zostają w pamięci i zapamiętują się przy pierwszym połączeniu (nikt nie kliknie „Tak”),
+    /// a hasło gościa z <c>--haslo</c> (<paramref name="trialPassword"/>) ma pierwszeństwo przed Menedżerem poświadczeń.
     /// </summary>
     public static void Initialize(CredentialVault vault, AppSettings settings, Action save, bool trial, string? trialPassword)
     {
@@ -44,7 +47,7 @@ internal static class RemoteGateways
         _save = save;
         _memoryPins = trial;
         _trialPassword = string.IsNullOrEmpty(trialPassword) ? null : trialPassword;
-        Trust = trial ? new GatewayTrust(passwordFor: PasswordFor) : new GatewayTrust(GetPin, SetPin, PasswordFor);
+        Trust = trial ? new GatewayTrust(passwordFor: PasswordFor) : new GatewayTrust(GetPin, SetPin, PasswordFor, pinOnFirstContact: false);
     }
 
     /// <summary>Zapamiętuje, jaki komputer odpowiada pod adresem (hasło wpisane pod nazwą komputera działa też dla jego IP).</summary>

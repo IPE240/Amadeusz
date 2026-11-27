@@ -44,7 +44,7 @@
     },
     {
       "nazwa": "office_otworz",
-      "opis": "Otwiera dokument w Wordzie, Excelu albo PowerPoincie (okno na wierzchu), żeby użytkownik go zobaczył. Nie czyta treści.",
+      "opis": "Otwiera dokument w Wordzie, Excelu albo PowerPoincie (okno na wierzchu), żeby użytkownik go zobaczył. Nie czyta treści. Bez pytania tylko zwykłe dokumenty (docx, xlsx, pptx, pdf…); pliki z makrami i inne typy — za zgodą.",
       "zmienia_model": false,
       "konczy_ture": true,
       "parametry": {

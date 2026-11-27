@@ -1,6 +1,10 @@
 # Gdzie liczyć: lista komputerów, pole licz, komputer główny, liczenie na innym komputerze
 
-**Ustawienia → Gdzie liczyć** to jedna lista komputerów. Pierwszy wiersz to „Ten komputer”, niżej inne: adres (nazwa, np. PC-ODS12, albo IP), **Sprawdź** i ×; „+” dodaje wiersz, **Szukaj w sieci** → **Dodaj** dopisuje znaleziony komputer. Pole **licz** = na tym komputerze wolno liczyć (zamiast zajętego głównego i dla podagentów). Kółko **główny** = tu zapytania idą najpierw; wybór innego komputera go sprawdza i pyta o jego hasło gościa (zapis: Menedżer poświadczeń, typ „Amadeusz”). Głównego nie da się odznaczyć. Lista modeli u góry okna pokazuje modele głównego. Rozmowa zostaje na Twoim PC: komputer, który liczy, dostaje całe zapytanie i niczego nie zapisuje. Dawne „Na innym komputerze w sieci” i „Komputery dla podagentów” to teraz ta jedna lista.
+**Ustawienia → Gdzie liczyć** to jedna lista komputerów. Pierwszy wiersz to „Ten komputer”, niżej inne: adres (nazwa, np. PC-ODS12, albo IP), **Sprawdź** i ×; „+” dodaje wiersz, **Szukaj w sieci** → **Dodaj** dopisuje znaleziony komputer odznaczony. Pole **licz** = na tym komputerze wolno liczyć (zamiast zajętego głównego i dla podagentów). Kółko **główny** = tu zapytania idą najpierw; wybór go sprawdza i pyta o jego hasło gościa (Menedżer poświadczeń, typ „Amadeusz”). Głównego nie da się odznaczyć. Rozmowa zostaje na Twoim PC: komputer, który liczy, dostaje całe zapytanie i niczego nie zapisuje. Pod listą: „Ostatnio liczył: PC-B — Code, 14:05” (kto policzył, osobno dla każdego programu).
+
+# Potwierdzanie nowego komputera: odcisk certyfikatu, „Tak, odciski są takie same”
+
+Nowy komputer na liście jest odznaczony i nic do niego nie idzie. Zaznaczenie „licz” albo „główny” pokazuje okno: nazwę, którą komputer podał, adres i pełny odcisk certyfikatu. Porównaj go z Ustawieniami → Udostępnianie na tamtym komputerze; domyślnie „Nie”, a dopiero „Tak” zaznacza wiersz i zapisuje odcisk (confirmedFingerprint). Przed potwierdzeniem nie idzie tam ani zapytanie, ani hasło gościa. Zmiana certyfikatu sama odznacza wiersz — zaznacz go znowu i porównaj nowy odcisk. Po aktualizacji z 0.9.0 komputery, z którymi już się łączono (odcisk w gatewayPins), są potwierdzone.
 
 # Który komputer liczy: główny zajęty, wolny zapasowy, X-LokalneAI-Liczyl
 
@@ -16,7 +20,7 @@ Pozycja **domyślny** na górze listy modeli (w zapytaniu model `domyslny`) = mo
 
 # Udostępnianie tego komputera innym (hasło gości, przełącznik, zapora, limit kontekstu)
 
-Na mocnym komputerze, **Ustawienia → Udostępnianie**: (1) wpisz **Hasło dla gości** (min. 8 znaków; może być jak do pulpitu zdalnego) i **Zapisz hasło** — bez hasła przełącznik się nie włączy; (2) zaznacz „Pozwalaj na przeliczanie zapytań z innych komputerów”; (3) **Otwórz port w zaporze…** i UAC (raz); (4) program musi działać — wystarczy w zasobniku. Brama wpuszcza tylko podsieć, tylko liczenie (bez pobierania i usuwania modeli). „Kontekst tego komputera” (domyślnie 16384) to limit dla innych: większe zapytanie dostaje błąd, nie obcięcie. Właściciel widzi treść zapytań — nie wysyłaj na cudzy PC danych osobowych (np. godzin z CDE).
+Na mocnym komputerze, **Ustawienia → Udostępnianie**: (1) **Wylosuj hasło** (pokazane raz, „Kopiuj”) albo wpisz **Hasło dla gości** (min. 8 znaków) i **Zapisz hasło** — hasło gościa musi być inne niż hasło do Windows i pulpitu zdalnego, bo dostają je koledzy; bez hasła przełącznik się nie włączy; (2) zaznacz „Pozwalaj na przeliczanie zapytań z innych komputerów”; (3) **Otwórz port w zaporze…** i UAC (raz); (4) program musi działać — wystarczy w zasobniku. Brama wpuszcza tylko podsieć, tylko liczenie (bez pobierania i usuwania modeli). „Kontekst tego komputera” (domyślnie 16384) to limit dla innych: większe zapytanie dostaje błąd. Właściciel widzi treść zapytań — nie wysyłaj na cudzy PC danych osobowych (np. godzin z CDE).
 
 # Udostępnianie: Kontekst tego komputera, Gniazda (OLLAMA_NUM_PARALLEL), Model domyślny, dozwolone modele
 
@@ -28,7 +32,11 @@ Komputer z podsieci bez hasła gościa widzi w opisie bramy (`/lokalneai/info`) 
 
 # Hasło gościa, szyfrowanie i zmiana adresu sieciowego
 
-Inne komputery łączą się tylko przez **HTTPS** (certyfikat samopodpisany tego PC, odcisk w Ustawieniach → Udostępnianie) i tylko z **hasłem gościa**. Gość zapamiętuje odcisk przy pierwszym połączeniu; inny certyfikat = połączenie przerwane przed wysłaniem hasła („Certyfikat … jest inny”) — zaufaj nowemu tylko po porównaniu odcisku. 5 złych haseł z jednego komputera w 10 min = 10 min przerwy. Brama słucha tylko na kartach sieci lokalnej z prywatnym IPv4, nie przez VPN. **Zmiana adresu sieciowego (inna sieć, DHCP) sama wyłącza udostępnianie** — trzeba je świadomie włączyć ponownie. Hasła innych komputerów: Ustawienia → Menedżer poświadczeń, typ „Amadeusz”; hasło zapisane pod nazwą komputera idzie pod jego inny adres (np. IP) tylko wtedy, gdy oba adresy mają ten sam przypięty certyfikat.
+Inne komputery łączą się tylko przez **HTTPS**, TLS 1.2 albo 1.3 (certyfikat samopodpisany tego PC, odcisk w Ustawieniach → Udostępnianie) i tylko z **hasłem gościa**. Gość potwierdza odcisk przed pierwszym połączeniem; inny certyfikat = połączenie przerwane przed wysłaniem hasła („Certyfikat … jest inny”) — zaufaj nowemu tylko po porównaniu odcisku. 5 złych haseł z jednego komputera w 10 min = 10 min przerwy. Brama słucha tylko na kartach sieci lokalnej z prywatnym IPv4, nie przez VPN. **Zmiana adresu sieciowego (inna sieć, DHCP) sama wyłącza udostępnianie** — trzeba je świadomie włączyć ponownie. Hasła innych komputerów: Ustawienia → Menedżer poświadczeń, typ „Amadeusz”; hasło zapisane pod nazwą komputera idzie pod jego inny adres (np. IP) tylko wtedy, gdy oba adresy mają ten sam przypięty certyfikat.
+
+# Limity dla gości i Ollama widoczna w sieci (OLLAMA_HOST, num_predict, 10 minut)
+
+Zapytanie innego komputera: w options zostają tylko temperature, top_p, top_k, min_p, repeat_penalty, repeat_last_n, presence_penalty, frequency_penalty, seed, stop, num_ctx i num_predict (np. num_gpu brama usuwa); odpowiedź najwyżej 4096 tokenów (num_predict, w API OpenAI max_tokens); liczenie najwyżej 10 minut, potem 503 „liczyło się dłużej niż”; najwyżej 64 połączenia naraz. Ollama ma słuchać tylko na 127.0.0.1: gdy zmienna OLLAMA_HOST wskazuje np. 0.0.0.0 albo port Ollamy odpowiada na adresie karty, okno ostrzega „Ollama jest dostępna w sieci z pominięciem Amadeusza…” i nie udostępnia. Usuń OLLAMA_HOST, uruchom Ollamę ponownie i kliknij „Sprawdź ponownie” (Ustawienia → Udostępnianie).
 
 # Kolejka: kto liczy, kto czeka, pierwszeństwo, Odrzuć
 

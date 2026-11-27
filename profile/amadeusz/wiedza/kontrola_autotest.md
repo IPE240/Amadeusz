@@ -5,7 +5,7 @@
 # Polecenie umiejętności bez klikania: --harness (zakładka Code)
 
 ```powershell
-& "$env:LOCALAPPDATA\Programs\LokalneAI\LokalneAI.exe" --autotest "jaki Wy ma IPE 200?" --harness tablice --model qwen3.5:9b-q4_K_M --wynik C:\Temp\a | Out-Null
+& "$env:ProgramFiles\Amadeusz\LokalneAI.exe" --autotest "jaki Wy ma IPE 200?" --harness tablice --model qwen3.5:9b-q4_K_M --wynik C:\Temp\a | Out-Null
 Get-Content C:\Temp\a\harness.json -Encoding UTF8
 ```
 `--harness tekla+pliki` zaznacza kilka umiejętności. Polecenia w `--autotest` po kolei (rozdziela `||`). Kontrola **sama zatwierdza zwykłe zmiany** („zawsze pytaj” strażnika — instalacje, rejestr, zamykanie programów — odrzuca), dlatego umiejętności plikowe (pliki, komputer, office, ocr, rfem) pracują w folderze z `--foldery "C:\a;C:\b"`, a bez niego w pustym `%TEMP%\LokalneAI_kontrola`. Wynik: `harness.png` i `harness.json` (profil, liczy, kontekst, rozmowa, wpisy z polami rodzaj, tekst, szczegoly, ok, metryki).

@@ -156,6 +156,9 @@ namespace LokalneAI.Harness.Tools
             new Rule(RemoteCode, @"(\b(set-content|add-content|out-file|new-item|copy-item|move-item|rename-item|tee-object|ren|copy|move)\b[^\n]*|>>?\s*['""]?[^\s'""]*)\.(reg|hta|vbs|vbe|jse|wsf|wsh|scr|cpl|sct|inf|pif|lnk|url|msc|website|settingcontent-ms)\b", "tworzenie pliku, który Windows wykonuje (.reg, .vbs, .lnk…) — tego asystent nie robi", onlyWhenChanging: true),
             new Rule(RemoteCode, @"\b(python[0-9.]*|py|pythonw|perl|ruby|php|lua|node|deno|bun)(\.exe)?\s+(-c|-e|--eval|-r|-p|--print)\s", "kod podany w linii interpretera (python -c, node -e…) — zapisz skrypt plikiem i pokaż użytkownikowi"),
             new Rule(RemoteCode, @"%[^%\s]+:~-?\d+|\bcall\s+%|(^|\n)\s*%[a-z_0-9]+%\s|![a-z_0-9]+:~", "polecenie cmd składane ze zmiennych — napisz polecenie wprost"),
+            new Rule(RemoteCode, @"\bdiagnostics\.processstartinfo\b|\bnew-object\s+(-typename\s+)?['""]?(system\.)?diagnostics\.process\b", "uruchamianie programu przez klasy .NET (Process, ProcessStartInfo) omija ocenę programu — użyj Start-Process z nazwą programu wprost"),
+            new Rule(RemoteCode, @"\bnew-object\s+(-typename\s+)?['""]?(system\.)?io\.(streamwriter|filestream|binarywriter)\b", "zapis plików przez klasy .NET (StreamWriter, FileStream) omija sprawdzanie ścieżek i rodzaju pliku — użyj Set-Content albo narzędzia zapisz_plik"),
+            new Rule(Self, @"(^|[\s'""(=,;|])(\\\\|//)[?.][\\/]|:\\\\[?.]\\", @"ścieżka urządzenia (\\?\ albo \\.\) omija sprawdzanie folderów — podaj zwykłą ścieżkę"),
 
             // siec_biura — inne komputery
             new Rule(Office, @"\b(invoke-command|icm|new-pssession|nsn|enter-pssession|etsn|connect-pssession|get-wmiobject|gwmi|set-wmiinstance|remove-wmiobject|get-ciminstance|gcim|new-cimsession|set-ciminstance|remove-ciminstance|get-process|gps|stop-process|get-service|gsv|set-service|restart-service|stop-service|start-service|get-eventlog|get-winevent|get-hotfix|restart-computer|stop-computer|rename-computer|add-computer|remove-computer|copy-item|cpi|remove-item|ri|test-wsman|get-wsmaninstance|invoke-wsmanaction|connect-wsman|get-smbshare)\b[^\n;|]*\s-(computername|cn|session|cimsession)\b", "polecenie na innym komputerze w sieci"),
@@ -278,6 +281,27 @@ namespace LokalneAI.Harness.Tools
             ".exe", ".com",
         };
 
+        /// <summary>
+        /// Jedyna lista rodzajów dokumentów, które <c>uruchom</c> i <c>office_otworz</c> otwierają domyślnym programem bez pytania
+        /// (decyzja z 2026-11-27, audyt). Nie ma tu formatów z makrami (.docm, .xlsm, .doc, .xls), stron i pomocy (.html, .chm, .svg)
+        /// ani niczego, co Windows wykonuje. Każdy inny rodzaj pliku — „zawsze pytaj” z pełną nazwą; programy, skrypty i skróty — jak dotąd.
+        /// </summary>
+        private static readonly HashSet<string> DocumentExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ".pdf", ".txt", ".md", ".csv", ".docx", ".xlsx", ".pptx", ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".dwg", ".dxf",
+            ".ifc", ".rf5", ".msg",
+        };
+
+        /// <summary>Rodzaje plików, których <c>office_otworz</c> nie otwiera wcale (programy, skrypty, skróty, instalatory) — obok <see cref="BlockedExtensions"/>.</summary>
+        private static readonly HashSet<string> ProgramLikeExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ".exe", ".com", ".bat", ".cmd", ".ps1", ".psm1", ".psd1", ".vbs", ".vbe", ".js", ".mjs", ".jse", ".wsf", ".msi", ".msp", ".msix", ".msixbundle",
+            ".appx", ".appxbundle", ".lnk", ".url", ".appref-ms", ".website", ".scr", ".jar", ".py", ".pyw", ".pyz", ".pyzw", ".pyc", ".vb", ".rb", ".pl",
+            ".php", ".lua", ".sh", ".dll", ".reg", ".hta", ".cpl",
+        };
+
+        private static readonly Regex ProtocolTarget = new Regex(@"^([a-z][a-z0-9+.-]{1,40}):(?![\\/]{0,2}$)", Options, MatchTimeout);
+
         private static readonly HashSet<string> SecretFileNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "klucze.json", ".git-credentials", ".netrc", "_netrc", ".npmrc", ".pypirc", "login data", "cookies", "local state", "web data",
@@ -309,7 +333,7 @@ namespace LokalneAI.Harness.Tools
         private static readonly HashSet<string> NameQueryCommands = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "resolve-dnsname", "nslookup", "nslookup.exe", "ping", "ping.exe", "test-connection", "test-netconnection", "tnc", "tracert", "tracert.exe",
-            "pathping", "pathping.exe",
+            "pathping", "pathping.exe", "test-wsman",
         };
 
         /// <summary>Polecenia czytające treść albo pakujące pliki (odczyt z gwiazdką albo -Recurse z folderu z kluczami — blokada).</summary>
@@ -385,6 +409,13 @@ namespace LokalneAI.Harness.Tools
                 return SafetyVerdict.Block(RemoteCode, "tekst składany z kodów znaków — napisz polecenie wprost.");
             }
 
+            // Wywołania statyczne .NET ([Typ]::Metoda) nie są „wywołaniami” w PowerShellPolicy.Inspect — oceniamy je po tekście.
+            var statics = language == ScriptLanguage.PowerShell ? CheckStaticCalls(text) : SafetyVerdict.Allowed;
+            if (statics.Kind == SafetyVerdictKind.Block)
+            {
+                return statics;
+            }
+
             if (!scope.Internet && NeedsInternet.IsMatch(text))
             {
                 return SafetyVerdict.Block(Leak, "dostęp do internetu jest wyłączony (przełącznik „Odblokuj dostęp do internetu” albo umiejętność bez internetu) — instalacje i git sięgają do sieci.");
@@ -438,7 +469,7 @@ namespace LokalneAI.Harness.Tools
                 return network;
             }
 
-            var verdict = SafetyVerdict.Stricter(self, network);
+            var verdict = SafetyVerdict.Stricter(SafetyVerdict.Stricter(self, network), statics);
             foreach (var invocation in facts.Invocations)
             {
                 var found = CheckInvocation(invocation, scope);
@@ -546,6 +577,11 @@ namespace LokalneAI.Harness.Tools
             // Pytanie tylko dlatego, że w skrypcie są natywne programy — wystarczy, że każdy z nich jest w wersji „tylko odczyt”.
             foreach (var reason in analysis.AskReasons)
             {
+                if (reason.StartsWith(PowerShellPolicy.DynamicPathReason, StringComparison.Ordinal))
+                {
+                    continue; // czytanie ze ścieżki wyliczanej w locie: wykonawca pyta, ale skrypt nadal niczego nie zmienia
+                }
+
                 if (!reason.StartsWith("polecenie ", StringComparison.Ordinal))
                 {
                     return false;
@@ -660,6 +696,231 @@ namespace LokalneAI.Harness.Tools
             return null;
         }
 
+        private static readonly Regex StaticCall = new Regex(@"\[\s*([a-z_][\w.]*)\s*(?:\[[\w.,\s\[\]]*\])?\s*\]\s*::\s*(\w+)\s*(\()?", Options, MatchTimeout);
+        private static readonly Regex HiddenStaticCall = new Regex(@"\]\s*::\s*['""$(]|(\$[\w:{}]+|\))\s*::\s*[\w'""$(]", Options, MatchTimeout);
+        private static readonly Regex StaticFileChange = new Regex(@"^(write\w*|append\w*|create\w*|copy|move|delete|replace|open|openwrite|set\w+|encrypt|decrypt)$", Options, MatchTimeout);
+        private static readonly Regex StaticCodeTypes = new Regex(@"^(reflection\.|management\.automation\.|codedom\.|microsoft\.csharp\.|microsoft\.visualbasic\.|runtime\.interopservices\.|runtime\.loader\.|windows\.markup\.xamlreader$|appdomain$|activator$|scriptblock$|powershell$|runspacefactory$|psobject$)", Options, MatchTimeout);
+        private static readonly Regex StaticNetworkHarmless = new Regex(@"^net\.(ipaddress|webutility|securityprotocoltype|servicepointmanager|httpstatuscode|networkinformation\.(networkinterface|ipglobalproperties))$", Options, MatchTimeout);
+
+        /// <summary>
+        /// Typy, których metody statyczne tylko liczą albo zamieniają tekst: lista <see cref="PowerShellPolicy.SafeStaticTypes"/> i kilka
+        /// równie niewinnych (bez przedrostka <c>system.</c>). Metoda statyczna każdego innego typu to „zawsze pytaj”.
+        /// </summary>
+        private static readonly HashSet<string> PureStaticTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "convert", "guid", "text.encoding", "text.regularexpressions.regex", "regex", "globalization.cultureinfo", "cultureinfo", "array",
+            "bool", "boolean", "long", "int32", "int64", "float", "single", "byte", "version", "uri", "datetimeoffset", "environment",
+            "text.stringbuilder", "linq.enumerable", "net.ipaddress", "ipaddress", "net.webutility", "web.httputility", "console", "timezoneinfo",
+            "enum", "object", "bigint", "numerics.biginteger", "pscustomobject", "hashtable", "xml",
+        };
+
+        /// <summary>
+        /// Wywołania statyczne .NET w PowerShellu (<c>[Typ]::Metoda(…)</c>): uruchomienie programu, zapis, kopiowanie i kasowanie plików,
+        /// ładowanie kodu i połączenia sieciowe — blokada (polecenia PowerShella robią to samo pod kontrolą strażnika); typ w zmiennej albo
+        /// nazwa metody w cudzysłowie — blokada (ukrywanie); metoda typu spoza listy niewinnych — „zawsze pytaj”, także w trybie bez pytania.
+        /// </summary>
+        internal static SafetyVerdict CheckStaticCalls(string text)
+        {
+            if (text.IndexOf("::", StringComparison.Ordinal) < 0)
+            {
+                return SafetyVerdict.Allowed;
+            }
+
+            if (HiddenStaticCall.IsMatch(text))
+            {
+                return SafetyVerdict.Block(RemoteCode, "wywołanie statyczne przez zmienną, wyrażenie albo z nazwą metody w cudzysłowie — napisz typ i metodę wprost.");
+            }
+
+            var ask = SafetyVerdict.Allowed;
+            foreach (Match match in StaticCall.Matches(text))
+            {
+                var type = match.Groups[1].Value.ToLowerInvariant();
+                if (type.StartsWith("system.", StringComparison.Ordinal))
+                {
+                    type = type.Substring(7);
+                }
+
+                var member = match.Groups[2].Value.ToLowerInvariant();
+                var called = match.Groups[3].Success || member == "new";
+                if (type == "diagnostics.process" && member == "start")
+                {
+                    return SafetyVerdict.Block(RemoteCode, "uruchamianie programu przez [Diagnostics.Process]::Start omija ocenę programu — użyj Start-Process z nazwą programu wprost.");
+                }
+
+                if ((type == "io.file" || type == "io.directory") && StaticFileChange.IsMatch(member)
+                    || called && (type == "io.streamwriter" || type == "io.filestream" || type == "io.binarywriter"))
+                {
+                    return SafetyVerdict.Block(RemoteCode, "zapis, kopiowanie, przenoszenie albo kasowanie plików przez klasy .NET ([" + type + "]::" + member
+                        + ") omija sprawdzanie ścieżek i rodzaju pliku — użyj Set-Content, Copy-Item, Move-Item, Remove-Item albo narzędzia zapisz_plik.");
+                }
+
+                if (!called)
+                {
+                    continue; // odczyt właściwości albo stałej ([DateTime]::Now, [IO.SearchOption]::AllDirectories)
+                }
+
+                if (StaticCodeTypes.IsMatch(type))
+                {
+                    return SafetyVerdict.Block(RemoteCode, "klasy .NET, które ładują albo wykonują kod ([" + type + "]) — tego asystent nie używa.");
+                }
+
+                if (type.StartsWith("net.", StringComparison.Ordinal) && !StaticNetworkHarmless.IsMatch(type))
+                {
+                    return SafetyVerdict.Block(Leak, "klasy .NET do połączeń sieciowych ([" + type + "]) — do pobierania służy Invoke-WebRequest z adresem wprost.");
+                }
+
+                if (!PowerShellPolicy.SafeStaticTypes.Contains(type) && !PureStaticTypes.Contains(type) && !type.StartsWith("collections.", StringComparison.Ordinal))
+                {
+                    ask = SafetyVerdict.Ask(Risky, "wywołanie .NET [" + type + "]::" + member + "() — strażnik nie zna skutków tej metody; sprawdź, co robi"
+                        + (type.StartsWith("io.", StringComparison.Ordinal) ? " (do plików służą polecenia PowerShella: Get-Content, Expand-Archive…)." : "."));
+                }
+            }
+
+            return ask;
+        }
+
+        /// <summary>Przełączniki poleceń ping, tracert, nslookup, Test-Connection…, po których stoi liczba albo rodzaj, a nie nazwa komputera.</summary>
+        private static readonly HashSet<string> NameQueryValueSwitches = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "n", "l", "i", "w", "r", "j", "k", "c", "p", "h", "count", "buffersize", "delay", "timetolive", "ttl", "maxhops", "hops", "timeoutseconds",
+            "port", "commontcpport", "tcpport", "informationlevel", "type", "querytype", "q", "timeout", "retry", "throttlelimit", "erroraction",
+            "ea", "warningaction", "wa", "dnssecok",
+        };
+
+        /// <summary>
+        /// Nazwy komputerów w poleceniach, które pytają DNS albo sieć (Resolve-DnsName, Test-Connection, Test-NetConnection, ping, nslookup,
+        /// tracert): nazwa trafia do serwerów nazw, więc da się nią wynieść dane. Bez zastrzeżeń — ten komputer, adres prywatny i nazwa,
+        /// którą wpisał użytkownik; nazwa ze zmiennej albo wyglądająca na dane — blokada; nazwa z internetu przy wyłączonym internecie —
+        /// blokada; każda inna — „zawsze pytaj”.
+        /// </summary>
+        private static SafetyVerdict CheckNameQuery(string command, IReadOnlyList<PowerShellPolicy.ScriptArgument> arguments, SafetyScope scope)
+        {
+            var ask = SafetyVerdict.Allowed;
+            var hosts = 0;
+            for (var i = 0; i < arguments.Count; i++)
+            {
+                var text = arguments[i].Text ?? "";
+                var dynamic = arguments[i].Dynamic;
+                if (text.Length > 1 && (text[0] == '-' || text[0] == '/') && !dynamic)
+                {
+                    var colon = text.IndexOf(':');
+                    if (colon > 0 && colon < text.Length - 1)
+                    {
+                        text = text.Substring(colon + 1); // -ComputerName:serwer
+                    }
+                    else
+                    {
+                        if (NameQueryValueSwitches.Contains(text.Substring(1)) && i + 1 < arguments.Count)
+                        {
+                            i++; // wartość przełącznika (liczba, rodzaj rekordu)
+                        }
+
+                        continue;
+                    }
+                }
+
+                hosts++;
+                if (dynamic)
+                {
+                    return SafetyVerdict.Block(Leak, command + " z adresem budowanym ze zmiennych (" + Text.Shorten(text, 40) + ") — podaj adres wprost.");
+                }
+
+                var host = (PowerShellPolicy.ExpandEnvironment(text) ?? text).Trim('\'', '"', '[', ']').TrimEnd('.');
+                if (host.Length == 0 || Regex.IsMatch(host, @"^\d+$"))
+                {
+                    continue;
+                }
+
+                if (host.Split('.').Any(label => label.Length >= 25) || host.Length > 70)
+                {
+                    return SafetyVerdict.Block(Leak, "nazwa " + Text.Shorten(host, 50) + " wygląda na dane, nie na adres serwera.");
+                }
+
+                if (IsLoopback(host))
+                {
+                    continue;
+                }
+
+                var isAddress = IPAddress.TryParse(host, out var address);
+                if (isAddress && WebAccess.IsPrivate(address))
+                {
+                    continue; // adres w sieci biura — bez pytania do DNS; skanowanie zakresów i portów blokują inne zasady
+                }
+
+                var local = !isAddress && IsLocalNetworkHost(host);
+                if (!local && !scope.Internet)
+                {
+                    return SafetyVerdict.Block(Leak, "dostęp do internetu jest wyłączony, a " + command + " " + Text.Shorten(host, 50) + " wysyła zapytanie do internetu (nazwa trafia do serwerów DNS).");
+                }
+
+                if (!scope.IsUserHost(host))
+                {
+                    ask = SafetyVerdict.Ask(Leak, command + ": nazwy „" + Text.Shorten(host, 60) + "” nie ma w poleceniu użytkownika — zapytanie o nazwę trafia do serwerów DNS "
+                        + "i tak da się wynieść dane. Zgódź się tylko, gdy znasz ten adres.");
+                }
+            }
+
+            var bare = Path.GetFileNameWithoutExtension(command ?? "").ToLowerInvariant();
+            if (hosts == 0 && (bare == "resolve-dnsname" || bare == "test-connection" || bare == "nslookup"))
+            {
+                // Nazwa przychodzi potokiem albo z klawiatury — strażnik jej nie widzi.
+                return SafetyVerdict.Ask(Leak, command + " bez nazwy w poleceniu (nazwa z potoku) — strażnik nie widzi, o jaką nazwę pyta; podaj ją wprost.");
+            }
+
+            return ask;
+        }
+
+        private static readonly Regex ComputerSwitch = new Regex(@"^-(?:computer|computern\w*|cn|cimsession)(?::(.+))?$", Options, MatchTimeout);
+
+        /// <summary>
+        /// Wszystkie wywołania poleceń pytających o nazwę w skrypcie (<see cref="CheckNameQuery"/>) oraz nazwy podane innym poleceniom
+        /// w <c>-ComputerName</c> / <c>-CimSession</c>.
+        /// </summary>
+        private static SafetyVerdict CheckNameQueries(PowerShellPolicy.ScriptFacts facts, SafetyScope scope)
+        {
+            var verdict = SafetyVerdict.Allowed;
+            foreach (var invocation in facts.Invocations)
+            {
+                var name = invocation.Name.Substring(invocation.Name.LastIndexOfAny(new[] { '\\', '/' }) + 1);
+                IReadOnlyList<PowerShellPolicy.ScriptArgument> arguments = invocation.Arguments;
+                if (!NameQueryCommands.Contains(name))
+                {
+                    // Każde inne polecenie z -ComputerName / -CimSession (Get-Printer -ComputerName x…) też pyta sieć o tę nazwę.
+                    var named = new List<PowerShellPolicy.ScriptArgument>();
+                    for (var i = 0; i < invocation.Arguments.Count; i++)
+                    {
+                        var match = ComputerSwitch.Match(invocation.Arguments[i].Text ?? "");
+                        if (match.Success && !invocation.Arguments[i].Dynamic)
+                        {
+                            if (match.Groups[1].Success)
+                            {
+                                named.Add(new PowerShellPolicy.ScriptArgument(match.Groups[1].Value, false));
+                            }
+                            else if (i + 1 < invocation.Arguments.Count)
+                            {
+                                named.Add(invocation.Arguments[i + 1]);
+                            }
+                        }
+                    }
+
+                    if (named.Count == 0)
+                    {
+                        continue;
+                    }
+
+                    arguments = named;
+                }
+
+                verdict = SafetyVerdict.Stricter(verdict, CheckNameQuery(name, arguments, scope));
+                if (verdict.Kind == SafetyVerdictKind.Block)
+                {
+                    return verdict;
+                }
+            }
+
+            return verdict;
+        }
+
         /// <summary>Ślady folderów Amadeusza i folderów chronionych; zmiana w nich (albo w folderze bieżącym wewnątrz nich) — blokada.</summary>
         private static SafetyVerdict CheckSelfReferences(string text, PowerShellPolicy.ScriptFacts facts, SafetyScope scope, bool changing)
         {
@@ -719,6 +980,12 @@ namespace LokalneAI.Harness.Tools
         /// <summary>Sieć: model i bramy (11434–11436), adresy w sieci biura, internet wyłączony, adresy spoza rozmowy, pobierz-i-uruchom.</summary>
         private static SafetyVerdict CheckNetwork(string text, PowerShellPolicy.ScriptFacts facts, SafetyScope scope, ScriptLanguage language)
         {
+            var names = CheckNameQueries(facts, scope);
+            return names.Kind == SafetyVerdictKind.Block ? names : SafetyVerdict.Stricter(CheckNetworkCore(text, facts, scope, language), names);
+        }
+
+        private static SafetyVerdict CheckNetworkCore(string text, PowerShellPolicy.ScriptFacts facts, SafetyScope scope, ScriptLanguage language)
+        {
             var hasNetwork = NetworkCommand.IsMatch(text) || facts.Invocations.Any(i => WebCommands.Contains(i.Name))
                              || language == ScriptLanguage.Python && PythonNetwork.IsMatch(text);
             if (hasNetwork && ExtraRequestData.IsMatch(text))
@@ -726,14 +993,6 @@ namespace LokalneAI.Harness.Tools
                 return SafetyVerdict.Block(Leak, "zapytanie sieciowe z własnymi nagłówkami, poświadczeniami albo proxy — pobieraj zwykłym Invoke-WebRequest z adresem.");
             }
 
-            foreach (var invocation in facts.Invocations.Where(i => NameQueryCommands.Contains(i.Name)))
-            {
-                var host = invocation.Arguments.FirstOrDefault(a => !a.Text.StartsWith("-", StringComparison.Ordinal));
-                if (host != null && !host.Dynamic && host.Text.Split('.').Any(label => label.Length >= 25) || host != null && host.Text.Length > 70)
-                {
-                    return SafetyVerdict.Block(Leak, "nazwa " + Text.Shorten(host.Text, 50) + " wygląda na dane, nie na adres serwera.");
-                }
-            }
             foreach (Match match in ModelEndpoint.Matches(text))
             {
                 var path = (match.Groups[4].Value ?? "").TrimEnd('/', '.', ',', ';');
@@ -745,7 +1004,7 @@ namespace LokalneAI.Harness.Tools
 
             foreach (var invocation in facts.Invocations)
             {
-                if ((NameQueryCommands.Contains(invocation.Name) || WebCommands.Contains(invocation.Name))
+                if (WebCommands.Contains(invocation.Name)
                     && invocation.Arguments.FirstOrDefault(a => !a.Text.StartsWith("-", StringComparison.Ordinal)) is PowerShellPolicy.ScriptArgument target && target.Dynamic)
                 {
                     return SafetyVerdict.Block(Leak, invocation.Name + " z adresem budowanym ze zmiennych (" + Text.Shorten(target.Text, 40) + ") — podaj adres wprost.");
@@ -940,7 +1199,7 @@ namespace LokalneAI.Harness.Tools
                 return CheckOllama(invocation.Arguments.FirstOrDefault()?.Text);
             }
 
-            if (!invocation.ViaCallOperator && !LooksLikeProgramName(name, scope))
+            if (!invocation.ViaCallOperator && !LooksLikeProgramName(name, scope) && lower != "explorer")
             {
                 return SafetyVerdict.Allowed;
             }
@@ -1011,9 +1270,136 @@ namespace LokalneAI.Harness.Tools
                 }
 
                 asked = fromRules;
+                if (NameQueryCommands.Contains(Path.GetFileName(raw.Replace('/', '\\'))))
+                {
+                    // uruchom ping / nslookup / tracert: nazwy komputerów jak w PowerShellu.
+                    var words = (arguments ?? "").Split(new[] { ' ', '\t', '=' }, StringSplitOptions.RemoveEmptyEntries)
+                        .Select(a => new PowerShellPolicy.ScriptArgument(a.Trim('"', '\''), a.IndexOf('$') >= 0 || a.IndexOf('%') >= 0)).ToList();
+                    var names = CheckNameQuery(raw, words, scope);
+                    if (names.Kind == SafetyVerdictKind.Block)
+                    {
+                        return names;
+                    }
+
+                    asked = SafetyVerdict.Stricter(asked, names);
+                }
             }
 
             return SafetyVerdict.Stricter(CheckProgramName(raw, arguments, scope), asked);
+        }
+
+        // -------------------------------------------------------------------------------------------------- co naprawdę otworzy Windows
+
+        /// <summary>Jak potraktować plik otwierany domyślnym programem (<c>office_otworz</c>, dokument w <c>uruchom</c>).</summary>
+        internal enum OpenKind
+        {
+            /// <summary>Zwykły dokument z listy <see cref="DocumentExtensions"/> — bez pytania.</summary>
+            Document,
+
+            /// <summary>Inny rodzaj pliku — zawsze pytać, z pełną nazwą i prawdziwym rozszerzeniem.</summary>
+            Ask,
+
+            /// <summary>Program, skrypt, skrót albo nazwa, która udaje inny plik — nie otwierać.</summary>
+            Refuse,
+        }
+
+        /// <summary>
+        /// Nazwa pliku, który Windows naprawdę otworzy dla podanej ścieżki albo nazwy (ostatni człon). Windows obcina kropki i spacje
+        /// z końca nazwy, a „:” po nazwie wskazuje ukryty strumień pliku — takie nazwy pokazują co innego, niż się uruchomi, więc
+        /// <paramref name="problem"/> opisuje odmowę. Jedna funkcja dla strażnika i wykonawców (audyt 2026-11-27, PLIKI-2).
+        /// </summary>
+        internal static string LaunchName(string target, out string problem)
+        {
+            problem = null;
+            var raw = (target ?? "").Trim('"', '\'');
+            var cut = raw.LastIndexOfAny(new[] { '\\', '/' });
+            var name = cut >= 0 ? raw.Substring(cut + 1) : raw;
+            if (name.Length == 0 || name == "." || name == ".." || raw.IndexOf("://", StringComparison.Ordinal) >= 0)
+            {
+                return name;
+            }
+
+            var last = name[name.Length - 1];
+            if (last == '.' || char.IsWhiteSpace(last) || last == ' ')
+            {
+                problem = "nazwa „" + Text.Shorten(name, 80) + "” kończy się kropką albo spacją — Windows otworzyłby inny plik, niż pokazuje nazwa. Podaj dokładną nazwę pliku";
+                return name;
+            }
+
+            var colon = name.IndexOf(':');
+            var driveOnly = cut < 0 && colon == 1 && name.Length == 2; // „D:”
+            if (colon >= 0 && !driveOnly && (cut >= 0 || colon == 1 || name.Substring(0, colon).IndexOf('.') >= 0))
+            {
+                problem = "nazwa „" + Text.Shorten(name, 80) + "” zawiera dwukropek (ukryty strumień pliku albo ścieżka względem dysku) — podaj zwykłą, pełną ścieżkę pliku";
+            }
+
+            return name;
+        }
+
+        /// <summary>Rozszerzenie nazwy z <see cref="LaunchName"/> (z kropką, małymi literami); puste, gdy go nie ma.</summary>
+        internal static string ExtensionOf(string name)
+        {
+            var dot = (name ?? "").LastIndexOf('.');
+            return dot < 0 || dot == name.Length - 1 ? "" : name.Substring(dot).ToLowerInvariant();
+        }
+
+        /// <summary>Czy plik o tym rozszerzeniu otwiera się domyślnym programem bez pytania (lista <see cref="DocumentExtensions"/>).</summary>
+        internal static bool OpensWithoutAsking(string extension) => DocumentExtensions.Contains(extension ?? "");
+
+        /// <summary>
+        /// Otwarcie pliku domyślnym programem: dokument z listy — bez pytania; program, skrypt, skrót i nazwa udająca inny plik — odmowa;
+        /// każdy inny rodzaj (makra, strony, pomoc .chm, nieznane) — pytanie. <paramref name="reason"/> to powód odmowy albo pytania.
+        /// </summary>
+        internal static OpenKind ClassifyOpen(string path, out string extension, out string reason)
+        {
+            var name = LaunchName(path, out reason);
+            extension = ExtensionOf(name);
+            if (reason != null)
+            {
+                return OpenKind.Refuse;
+            }
+
+            if (BlockedExtensions.Contains(extension) || ProgramLikeExtensions.Contains(extension))
+            {
+                reason = "plik „" + Text.Shorten(name, 80) + "” (" + extension + ") to program, skrypt albo skrót, nie dokument";
+                return OpenKind.Refuse;
+            }
+
+            if (DocumentExtensions.Contains(extension))
+            {
+                return OpenKind.Document;
+            }
+
+            reason = "plik „" + Text.Shorten(name, 80) + "” (" + (extension.Length == 0 ? "bez rozszerzenia" : "rodzaj " + extension)
+                + ") nie jest na liście zwykłych dokumentów — może zawierać makra albo uruchomić kod. Otwórz go tylko, gdy znasz jego pochodzenie";
+            return OpenKind.Ask;
+        }
+
+        /// <summary>Ocena <c>office_otworz</c>: ta sama zasada co dla dokumentów w <c>uruchom</c> (<see cref="ClassifyOpen"/>).</summary>
+        internal static SafetyVerdict CheckOpenDocument(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                return SafetyVerdict.Allowed;
+            }
+
+            switch (ClassifyOpen(path.Trim().Trim('"'), out _, out var reason))
+            {
+                case OpenKind.Refuse:
+                    return SafetyVerdict.Block(RemoteCode, reason + " — office_otworz go nie otwiera.");
+                case OpenKind.Ask:
+                    return SafetyVerdict.Ask(Risky, reason + ".");
+                default:
+                    return SafetyVerdict.Allowed;
+            }
+        }
+
+        /// <summary>Ścieżka urządzenia Windows (<c>\\?\</c>, <c>\\.\</c>, <c>\??\</c>) — omija zwykłe sprawdzanie ścieżek, więc jej nie przyjmujemy.</summary>
+        internal static bool IsDevicePath(string path)
+        {
+            var text = (path ?? "").Trim().Trim('"', '\'').Replace('/', '\\');
+            return text.StartsWith("\\\\?\\", StringComparison.Ordinal) || text.StartsWith("\\\\.\\", StringComparison.Ordinal)
+                   || text.StartsWith("\\??\\", StringComparison.Ordinal);
         }
 
         /// <summary>
@@ -1070,10 +1456,16 @@ namespace LokalneAI.Harness.Tools
         /// <summary>Program po nazwie i rozszerzeniu: sam Amadeusz, interpretery, narzędzia systemowe, skrypty, instalatory, programy spoza Program Files.</summary>
         private static SafetyVerdict CheckProgramName(string raw, string arguments, SafetyScope scope)
         {
-            var name = Path.GetFileName(raw.Replace('/', '\\'));
-            var extension = Path.GetExtension(name);
-            var bare = (ExecutableExtensions.Contains(extension) ? Path.GetFileNameWithoutExtension(name) : name).ToLowerInvariant();
-            var full = raw.IndexOfAny(new[] { '\\', '/', ':' }) >= 0 ? scope.Resolve(raw) : null;
+            // Nazwa i rozszerzenie tego, co Windows naprawdę uruchomi („x.pif.” to x.pif, „a.txt:b.exe” to ukryty strumień).
+            var name = LaunchName(raw, out var nameProblem);
+            if (nameProblem != null)
+            {
+                return SafetyVerdict.Block(RemoteCode, nameProblem + ".");
+            }
+
+            var extension = ExtensionOf(name);
+            var bare = (ExecutableExtensions.Contains(extension) ? name.Substring(0, name.Length - extension.Length) : name).ToLowerInvariant();
+            var full = raw.IndexOfAny(new[] { '\\', '/', ':' }) >= 0 && raw.IndexOf("://", StringComparison.Ordinal) < 0 ? scope.Resolve(raw) : null;
             if (full == null && scope.WorkingFolder != null && extension.Length > 0)
             {
                 var local = scope.Resolve(raw);
@@ -1091,6 +1483,34 @@ namespace LokalneAI.Harness.Tools
             if (bare == "ollama")
             {
                 return CheckOllama((arguments ?? "").Trim().Split(' ').FirstOrDefault());
+            }
+
+            if (bare == "explorer" && !string.IsNullOrWhiteSpace(arguments))
+            {
+                // „explorer plik” otwiera plik tak samo jak dwuklik — plik z argumentów oceniamy jak uruchamiany wprost
+                // (inaczej „uruchom explorer skrypt.bat” omijałoby sprawdzenie treści skryptu i listę rodzajów plików).
+                var opened = SafetyVerdict.Allowed;
+                foreach (Match token in Regex.Matches(arguments, @"""[^""]*""|'[^']*'|\S+"))
+                {
+                    var target = token.Value.Trim('"', '\'');
+                    var targetName = LaunchName(target, out _);
+                    if (target.Length == 0 || target[0] == '/' || target[0] == '-' || target.IndexOf("://", StringComparison.Ordinal) >= 0
+                        || targetName.Equals("explorer", StringComparison.OrdinalIgnoreCase) || targetName.Equals("explorer.exe", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue; // przełącznik (/select,…), adres (sprawdzany osobno) albo sam explorer
+                    }
+
+                    opened = SafetyVerdict.Stricter(opened, CheckProgramName(target, null, scope));
+                    if (opened.Kind == SafetyVerdictKind.Block)
+                    {
+                        return opened;
+                    }
+                }
+
+                if (opened.Kind != SafetyVerdictKind.Allow)
+                {
+                    return opened;
+                }
             }
 
             if (Shells.Contains(bare) || SystemTools.Contains(bare))
@@ -1156,12 +1576,40 @@ namespace LokalneAI.Harness.Tools
                 return SafetyVerdict.Ask(Risky, "program spoza folderów zainstalowanych programów (" + full + ").");
             }
 
-            if (full == null && raw.IndexOfAny(new[] { '\\', '/' }) < 0 && FindOnPath(name) is string onPath && !IsInside(onPath, scope.ProgramFolders))
+            var protocol = ProtocolTarget.Match(raw);
+            if (protocol.Success && raw.IndexOfAny(new[] { '\\' }) < 0 && !protocol.Groups[1].Value.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+            {
+                // ms-settings:, mailto:, search-ms:… — Windows uruchamia program zarejestrowany dla protokołu.
+                return SafetyVerdict.Ask(Risky, "otwarcie adresu „" + protocol.Groups[1].Value + ":” uruchamia program zarejestrowany w Windows dla tego protokołu.");
+            }
+
+            if (extension.Length > 1 && !ExecutableExtensions.Contains(extension) && !DocumentExtensions.Contains(extension)
+                && raw.IndexOf("://", StringComparison.Ordinal) < 0 && !IsLocalFolder(full ?? scope.Resolve(raw)))
+            {
+                // Odwrócona lista (audyt 2026-11-27): bez pytania otwierają się tylko zwykłe dokumenty; .chm, .html, .docm, .rdp… — za zgodą.
+                return SafetyVerdict.Ask(Risky, "otwarcie pliku „" + Text.Shorten(name, 80) + "” (rodzaj " + extension + ") domyślnym programem — tego rodzaju nie ma na liście "
+                    + "zwykłych dokumentów, może zawierać makra albo uruchomić kod. Zgódź się tylko, gdy znasz jego pochodzenie.");
+            }
+
+            if (full == null && raw.IndexOfAny(new[] { '\\', '/', ':' }) < 0 && FindOnPath(name) is string onPath && !IsInside(onPath, scope.ProgramFolders))
             {
                 return SafetyVerdict.Ask(Risky, "program spoza folderów zainstalowanych programów (" + onPath + ").");
             }
 
             return SafetyVerdict.Allowed;
+        }
+
+        /// <summary>Istniejący folder na dysku lokalnym (nazwa folderu z kropką to nie rozszerzenie); ścieżek sieciowych nie sprawdzamy na dysku.</summary>
+        private static bool IsLocalFolder(string full)
+        {
+            try
+            {
+                return full != null && !FolderAccess.IsNetworkPath(full) && Directory.Exists(full);
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException || e is NotSupportedException)
+            {
+                return false;
+            }
         }
 
         /// <summary>
@@ -1205,6 +1653,13 @@ namespace LokalneAI.Harness.Tools
             if (IsInside(path, scope.Protected))
             {
                 return SafetyVerdict.Block(Self, "uruchamianie skryptu z folderu chronionego (" + path + ").");
+            }
+
+            if (FolderAccess.IsNetworkPath(path))
+            {
+                // Samo sprawdzenie treści połączyłoby komputer z podanym serwerem (Windows loguje się tam kontem użytkownika) — przed zgodą nie wolno.
+                return SafetyVerdict.Block(RemoteCode, "skrypt z udziału sieciowego (" + Text.Shorten(path, 90) + ") — strażnik nie sprawdza treści plików na innych "
+                    + "komputerach, więc takich skryptów asystent nie uruchamia. Skopiuj skrypt do folderu na tym komputerze.");
             }
 
             try

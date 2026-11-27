@@ -130,8 +130,17 @@ namespace LokalneAI.Harness.Office
 
                 case "office_otworz":
                 {
-                    ResolveToOpen(call, out problem);
-                    return problem != null ? ConfirmationDecision.Reject(problem) : ConfirmationDecision.NotNeeded;
+                    var path = ResolveToOpen(call, out problem);
+                    if (problem != null)
+                    {
+                        return ConfirmationDecision.Reject(problem);
+                    }
+
+                    // Bez pytania tylko zwykłe dokumenty z jednej listy SafetyRules (pdf, docx, xlsx, dwg…); dokument z makrami, strona,
+                    // plik pomocy i każdy nieznany rodzaj — pytanie z pełną nazwą (ta sama zasada co „uruchom” i strażnik).
+                    return SafetyRules.ClassifyOpen(path, out _, out var reason) == SafetyRules.OpenKind.Document
+                        ? ConfirmationDecision.NotNeeded
+                        : ConfirmationDecision.Ask("Otworzyć plik?\n\n" + path + "\n\nUwaga: " + reason + ".", dangerous: true);
                 }
 
                 case "word_czytaj":
@@ -617,31 +626,31 @@ namespace LokalneAI.Harness.Office
             return null;
         }
 
-        /// <summary>Pliki, których <c>office_otworz</c> nie uruchamia: programy i skrypty (to robi <c>uruchom</c> z profilu „komputer”, z pytaniem).</summary>
-        private static readonly HashSet<string> ExecutableExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            ".exe", ".com", ".bat", ".cmd", ".ps1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".msi", ".msp", ".lnk", ".scr", ".jar",
-            ".py", ".pyw", ".reg", ".hta", ".cpl", ".appref-ms", ".url",
-        };
-
-        /// <summary>Ścieżka istniejącego pliku do otwarcia (<c>office_otworz</c>): dokument Office’a albo inny dokument, nigdy program.</summary>
+        /// <summary>
+        /// Ścieżka istniejącego pliku do otwarcia (<c>office_otworz</c>): dokument Office’a albo inny dokument, nigdy program, skrypt ani
+        /// skrót. Co jest programem, a co zwykłym dokumentem, rozstrzyga jedna lista w <see cref="SafetyRules.ClassifyOpen"/> (ta sama
+        /// dla <c>uruchom</c> i strażnika); nazwa z kropką albo spacją na końcu i z „:” jest odrzucana, bo Windows otworzyłby inny plik.
+        /// </summary>
         private string ResolveToOpen(ToolCall call, out string problem)
         {
-            var path = _files.Resolve(call.GetString("sciezka"), out problem);
+            var raw = (call.GetString("sciezka") ?? "").Trim().Trim('"');
+            var path = _files.Resolve(raw, out problem);
             if (problem != null)
             {
+                return null;
+            }
+
+            // Najpierw nazwa tak, jak podał ją model (Resolve obcina kropki i spacje z końca), potem pełna ścieżka.
+            if (SafetyRules.ClassifyOpen(raw, out _, out var reason) == SafetyRules.OpenKind.Refuse
+                || SafetyRules.ClassifyOpen(path, out _, out reason) == SafetyRules.OpenKind.Refuse)
+            {
+                problem = "BŁĄD: " + reason + " — office_otworz go nie otwiera.";
                 return null;
             }
 
             if (!File.Exists(path))
             {
                 problem = Directory.Exists(path) ? "BŁĄD: " + path + " to folder, nie dokument." : "BŁĄD: nie ma pliku " + path + " (szukaj_plikow pokaże, co jest w folderze).";
-                return null;
-            }
-
-            if (ExecutableExtensions.Contains(Path.GetExtension(path)))
-            {
-                problem = "BŁĄD: " + Path.GetFileName(path) + " to program albo skrypt, nie dokument — office_otworz go nie uruchamia.";
                 return null;
             }
 

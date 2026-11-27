@@ -22,7 +22,7 @@ Get-NetConnectionProfile    # NetworkCategory: Private albo DomainAuthenticated
 Get-NetTCPConnection -State Listen -LocalPort 11434,11435 | Select-Object LocalAddress, LocalPort
 Invoke-RestMethod http://127.0.0.1:11435/lokalneai/info
 ```
-Sam `LocalAddress` 127.0.0.1 przy 11435 = udostępnianie wyłączone; dodatkowo adres karty sieci lokalnej (np. 10.0.0.20) = włączone (tam HTTPS z hasłem gościa). Ollama zawsze powinna mieć 127.0.0.1:11434.
+Sam `LocalAddress` 127.0.0.1 przy 11435 = udostępnianie wyłączone; dodatkowo adres karty sieci lokalnej (np. 10.0.0.20) = włączone (tam HTTPS z hasłem gościa). Ollama zawsze powinna mieć 127.0.0.1:11434 — Amadeusz to sprawdza i przy Ollamie dostępnej z sieci nie włączy udostępniania. Z sieci brama przyjmuje tylko TLS 1.2/1.3.
 
 # Porty w próbach i kontroli bez klikania
 
@@ -38,4 +38,4 @@ Most TeklaBridge działa przez folder `exchange` na dysku. Word, Excel, Outlook,
 
 # Serwer modelu w biurze: Ollama na 0.0.0.0:11434 a brama Amadeusza
 
-Sama Ollama na serwerze może słuchać w sieci (`OLLAMA_HOST=0.0.0.0:11434`), a komputery łączą się z `http://serwer-ai:11434` (instalator: `instaluj.bat -SerwerModelu http://serwer-ai:11434`). Ollama nie ma haseł ani blokad: każdy w sieci może pobierać i usuwać modele. Bezpieczniej udostępniać przez bramę Amadeusza (port 11435): blokuje pobieranie i usuwanie, ma kolejkę z pierwszeństwem właściciela i limit kontekstu dla innych.
+Sama Ollama na serwerze może słuchać w sieci (`OLLAMA_HOST=0.0.0.0:11434`), a komputery łączą się z `http://serwer-ai:11434` (instalator: `instaluj.bat -SerwerModelu http://serwer-ai:11434`). Ollama nie ma haseł ani blokad: każdy w sieci może pobierać i usuwać modele. Bezpieczniej udostępniać przez bramę Amadeusza (port 11435): blokuje pobieranie i usuwanie, ma kolejkę z pierwszeństwem właściciela i limit kontekstu dla innych. Ten tryb koliduje z zasadą „wszystko przez Amadeusza, szyfrowane”: Amadeusz na takim serwerze pokazuje ostrzeżenie o wystawionej Ollamie i nie udostępnia. Zalecane: Amadeusz z udostępnianiem na serwerze (Ollama na 127.0.0.1) i serwer jako „główny” w „Gdzie liczyć” na komputerach biura. Decyzja czeka na użytkownika (pytanie 015).

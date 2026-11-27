@@ -5,17 +5,7 @@
       "repo": "https://github.com/Optimal-Design-of-Structures/CDE.git",
       "galaz": "repo_do_rozmowy_z_CDE_mw1",
       "pliki": [
-        "cdeReposForAI/rozmowa_z_baza_cde/OPIS_KOLUMN.md",
-        "cdeReposForAI/rozmowa_z_baza_cde/NOTATKI_dokumentacja_md.md",
-        "handbook/glossary.md"
-      ]
-    },
-    {
-      "typ": "git",
-      "repo": "https://github.com/Optimal-Design-of-Structures/CDE_serwer_bazy.git",
-      "galaz": "serwerPostgreSQL",
-      "pliki": [
-        "README.md"
+        "cdeReposForAI/rozmowa_z_baza_cde/OPIS_KOLUMN.md"
       ]
     }
   ]

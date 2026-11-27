@@ -44,6 +44,22 @@ namespace LokalneAI.Harness.Session
         public IList<Llm.LlmMessage> History { get; set; }
 
         /// <summary>
+        /// Zasada chmury dla <see cref="History"/> (<see cref="HistoryCloudRule"/>): dostawcy (<c>anthropic</c>, <c>openai</c>,
+        /// <c>google</c>), którym wolno wysłać wcześniejszą rozmowę — <see cref="HarnessSession.HistoryCloudProviders"/> poprzedniej sesji,
+        /// zapisana przez gospodarza razem z historią. Gdy historia nie jest pusta, a model tej sesji liczy dostawca spoza listy, konstruktor
+        /// rzuca <see cref="InvalidOperationException"/> z propozycją nowej rozmowy (odznaczenie umiejętności tego nie zmienia — jej wyniki
+        /// zostały w historii). Pusta lista = historia tylko dla modeli lokalnych; null = bez ograniczeń (nowa rozmowa).
+        /// </summary>
+        public IList<string> HistoryCloudProviders { get; set; }
+
+        /// <summary>
+        /// Sesja czyta dane samego gospodarza (np. umiejętność <c>amadeusz</c>: ustawienia, dzienniki): od pierwszego polecenia jej
+        /// <see cref="HarnessSession.HistoryCloudProviders"/> zawęża się do <see cref="HistoryCloudRule.PrivateDataProviders"/>,
+        /// nawet gdy pole <c>chmura</c> umiejętności dopuszcza więcej.
+        /// </summary>
+        public bool ReadsPrivateData { get; set; }
+
+        /// <summary>
         /// Przed pierwszym wywołaniem modelu policz dokładnie tokeny samego polecenia systemowego (zasady, narzędzia, wiedza)
         /// jednym dodatkowym zapytaniem z jednym tokenem odpowiedzi (<see cref="ModelCallMetrics.SystemTokens"/>). Tylko dla
         /// <see cref="Llm.OllamaLlmClient"/> — do chmury nie idzie dodatkowe płatne zapytanie. Kosztuje ok. sekundy czytania promptu,

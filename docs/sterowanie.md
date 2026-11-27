@@ -30,6 +30,8 @@ i sekrety, także za zgodą użytkownika: [bezpieczenstwo.md](bezpieczenstwo.md)
 | edycja `%APPDATA%\LokalneAI\ustawienia.json`, gdy program działa | okno zapisuje cały plik przy każdej zmianie i nadpisze Twoją. Zakończ program (zasobnik → Zakończ Amadeusza), zmień, uruchom |
 | czytanie `klucze.json` i wpisów `Amadeusz:*` w Menedżerze poświadczeń | klucze API i hasła; program sam je odczytuje |
 | włączanie udostępniania, „Otwórz port w zaporze…”, `FirewallSetup` | zmienia zaporę i otwiera port w sieci — tylko na prośbę użytkownika; do prób `--udostepnij` |
+| „Tak” w oknie odcisku certyfikatu innego komputera, wpisywanie `confirmedFingerprint` albo `gatewayPins` | odcisk porównuje użytkownik z ekranem tamtego komputera — tylko to chroni przed podstawionym komputerem |
+| `OLLAMA_HOST` inny niż 127.0.0.1 / localhost | Ollama byłaby dostępna w sieci z pominięciem hasła i szyfrowania; okno ostrzega i nie udostępnia |
 | płatne zapytania do modeli w chmurze | tylko za zgodą użytkownika |
 | skanowanie dysku `A:` (dane budowy) i zapis do folderu `exchange` mostu Tekli | dane budowy i skrypt na otwartym modelu Tekli |
 | wysyłanie na cudzy komputer pytań o dane osobowe (godziny z CDE) | połączenie jest szyfrowane, ale komputer, który liczy, widzi treść zapytania |
@@ -57,7 +59,7 @@ Odpowiedź na `127.0.0.1` (przykład z jednego komputera):
 | `liczy`, `czeka`, `liczy_od_s` | ile zapytań teraz liczy, ile czeka w kolejce, od ilu sekund liczy najstarsze z liczonych (0 = nic nie liczy) |
 | `gniazda` | ile zapytań naraz liczy Ollama tego komputera (Ustawienia → Udostępnianie → Gniazda; brama starszej wersji = 1) |
 | `maks_kontekst` | „Kontekst tego komputera”: największy `num_ctx`, jaki przyjmie od innych komputerów, i stały kontekst modelu „domyślny” |
-| `szyfrowanie`, `odcisk`, `haslo` | inne komputery łączą się przez HTTPS; odcisk SHA-256 certyfikatu bramy (do porównania przy pierwszym połączeniu); wpuszcza tylko z hasłem gościa |
+| `szyfrowanie`, `odcisk`, `haslo` | inne komputery łączą się przez HTTPS (TLS 1.2/1.3); odcisk SHA-256 certyfikatu bramy (gość porównuje go i potwierdza, zanim wyśle zapytanie albo hasło); wpuszcza tylko z hasłem gościa |
 | `model_domyslny` | „Model domyślny” tego komputera, którym liczy zapytania z modelem `domyslny`; `null` = dobiera z listy pytającego |
 | `modele` | modele, które wolno liczyć innym komputerom; `null` = wszystkie |
 | `wczytane` | modele teraz w pamięci karty |
@@ -95,7 +97,10 @@ PC może policzyć wolny komputer zamiast głównego zajętego długim zadaniem
 `X-LokalneAI-Liczyl`. Nazwy pól najwyższego poziomu w zapytaniu liczącym muszą być bez wielkich liter i bez znaków
 spoza ASCII (`model`, `messages`, `options`, `keep_alive`), a każde pole — także w `options` — może wystąpić raz; inaczej
 400 (Ollama dopasowuje pola bez względu na wielkość liter i przy powtórzeniu bierze ostatnie, więc limity bramy dałyby się
-obejść).
+obejść). Zapytanie z **innego komputera** brama dodatkowo przycina: w `options` zostają tylko `temperature`, `top_p`,
+`top_k`, `min_p`, `repeat_penalty`, `repeat_last_n`, `presence_penalty`, `frequency_penalty`, `seed`, `stop`, `num_ctx` (do
+`maks_kontekst`) i `num_predict` (najwyżej 4096; brak, 0 i wartość ujemna = 4096), a w API zgodnym z OpenAI `max_tokens`
+(i `max_completion_tokens`) najwyżej 4096; liczenie trwa najwyżej 10 minut. Programy z tego PC (`127.0.0.1`) tych limitów nie mają.
 
 ### Model `domyslny`
 
@@ -196,7 +201,7 @@ Treść błędu to zawsze JSON `{"error":"…"}` po polsku.
 | 413 | zapytanie większe niż 16 MB |
 | 502 | brak połączenia z Ollamą albo z bramą innego komputera (treść mówi, co sprawdzić) |
 | 429 | 5 złych haseł gościa z jednego adresu w 10 minut — 10 minut przerwy |
-| 503 | kolejka innych komputerów pełna (8 czekających); właściciel odrzucił albo przerwał zapytanie |
+| 503 | kolejka innych komputerów pełna (8 czekających); właściciel odrzucił albo przerwał zapytanie; zapytanie innego komputera liczyło się dłużej niż 10 minut (limit czasu dla gości) |
 
 ## Podpinanie innych narzędzi
 
@@ -283,9 +288,9 @@ Przy `--zakladka whiteboard` (tablica) polecenia z `--autotest` idą po kolei pr
 | Plik wyniku | Zawartość |
 |---|---|
 | `okno.png`, `lista.png` | zrzut okna i rozwiniętej listy modeli (Czat) |
-| `wynik.json` | Czat: `pytanie`, `odpowiedz`, `statystyki`, `blad`, `tokenyNaSekunde`, `udzialGpu`, `ollama`, `karta`, `liczy`, `model`, `modele`, `kolejka`, `brama`, `gdzie`, `baner`, `status` |
+| `wynik.json` | Czat: `pytanie`, `odpowiedz`, `statystyki`, `blad`, `tokenyNaSekunde`, `udzialGpu`, `ollama`, `karta`, `liczy`, `model`, `modele`, `kolejka`, `brama`, `gdzie`, `baner`, `status`, `umiejetnosci` (lista; własne z dopiskiem „(własna)”), `policjant` (`znaleziska` — ścieżki plików gita w folderach Amadeusza, `wylaczone` — umiejętności przez to niewczytane, `uwagi`; w kontroli okienka ostrzeżenia nie ma) |
 | `harness.png` | zrzut zakładki Code |
-| `harness.json` | Code: `profil`, `liczy`, `kontekst`, `rozmowa`, `wpisy[]` z polami `rodzaj` (User, Call, Answer, Question, Warning, Error, Info, Confirm, Step, Agent), `tekst`, `szczegoly`, `ok`, `metryki` |
+| `harness.json` | Code: `profil`, `policjant` (ścieżki plików gita, zwykle pusta lista), `liczy`, `kontekst`, `rozmowa`, `wpisy[]` z polami `rodzaj` (User, Call, Answer, Question, Warning, Error, Info, Confirm, Step, Agent), `tekst`, `szczegoly`, `ok`, `metryki` |
 | `whiteboard.png`, `tablica.png` | zrzut zakładki Whiteboard i sama tablica (obie warstwy), jak dla modelu |
 | `whiteboard.json` | tablica: `opis` (to, co model dostaje z poleceniem), `rysunkiAmadeusza`, `wpisy[]` jak w `harness.json` |
 | `wyjatek.txt` | gdy program się wysypał |
@@ -318,14 +323,15 @@ Najczęściej potrzebne pola `ustawienia.json`:
 | `codeContextLength` | kontekst zakładki Code (lista „Kontekst” nad rozmową): 8192, 16384, 32768 albo 0 = jak w Czacie, ale co najmniej 16384 |
 | `codeSkillSearch` | pole „Szukaj brakujących umiejętności” w zakładce Code (domyślnie `false`) |
 | `computeOn`, `computeOnName` | komputer główny z „Gdzie liczyć”: adres jego bramy i nazwa; `null` = ten komputer |
-| `agentMachines` | inne komputery z listy „Gdzie liczyć”: `address`, `name`, `enabled` (pole „licz”: zapasowy dla głównego i komputer dla podagentów) |
+| `agentMachines` | inne komputery z listy „Gdzie liczyć”: `address`, `name`, `enabled` (pole „licz”: zapasowy dla głównego i komputer dla podagentów), `confirmedFingerprint` (odcisk certyfikatu potwierdzony przez użytkownika; bez niego `enabled` jest zawsze `false`) |
+| `machinesConfirmationMigrated` | jednorazowe przeniesienie z 0.9.0 już zrobione: wiersz z odciskiem w `gatewayPins` liczy się jako potwierdzony |
 | `agentsUseThisComputer` | „Ten komputer” zaznaczony na liście (liczy zamiast zajętego głównego i dla podagentów) |
 | `shareOnLan`, `gatewayPort`, `maxContextForOthers` | udostępnianie, port bramy, „Kontekst tego komputera” (limit dla innych i stały kontekst modelu „domyślny”) |
 | `gatewaySlots` | „Gniazda”: 0 = `auto` (1 poniżej 12 GB pamięci karty, 2 od 12 GB, 4 od 24 GB), 1–4 = wprost; program zapisuje `OLLAMA_NUM_PARALLEL` użytkownika |
 | `preferredModel` | „Model domyślny” tego komputera; `null` = z listy umiejętności pytającego |
 | `allowedModels` | „Modele, które wolno liczyć innym komputerom”; pusta lista = wszystkie |
 | `shareOnLanAddresses` | adresy sieci lokalnej przy włączaniu udostępniania; inne po starcie albo w trakcie = udostępnianie wyłączone |
-| `gatewayPins` | odciski certyfikatów bram innych komputerów (`host:port` → SHA-256), zapamiętane przy pierwszym połączeniu |
+| `gatewayPins` | odciski certyfikatów bram innych komputerów (`host:port` → SHA-256), zapisywane tylko po potwierdzeniu w oknie z pełnym odciskiem (w 0.9.0 — przy pierwszym połączeniu); połączenie z innym albo brakującym odciskiem jest przerywane przed wysłaniem czegokolwiek |
 | `ollamaUpdateCheck`, `ollamaUpdateCheckedAt` | sprawdzanie nowych wersji Ollamy raz dziennie (GitHub) i czas ostatniego sprawdzenia |
 | `ollamaApprovedVersion`, `ollamaSkippedVersion` | wersja Ollamy, z którą Amadeusz działa sprawdzony (`null` = `OllamaReleases.TestedVersion`); wydanie, o którym nie przypominać |
 | `favoriteModels`, `cloudModels` | ulubione modele, modele w chmurze na liście |

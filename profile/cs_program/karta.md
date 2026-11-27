@@ -29,7 +29,7 @@ CS-check = analiza konstrukcji stalowych z IFC (Tekla, Advance Steel, Revit): im
 |---|---|
 | start pracy projektanta, pięć pierwszych poleceń, RFEM/Robot/IDEA w skrócie | ODS.md |
 | instalacja, co gdzie ląduje, parametry | docs/how-to/INSTALACJA.md |
-| gdy coś nie działa | docs/how-to/TROUBLESHOOTING.md |
+| gdy coś nie działa | docs/how-to/INSTALACJA.md (TROUBLESHOOTING.md nie jest pobierany), dziennik: docs/help/dziennik.md |
 | co CS umie i jak użyć | handbook/ODS_MOZLIWOSCI.md |
 | viewer, projekty, wersje, eksport, serwisy, koszty, obciążenia, układy | docs/help/*.md |
 | lista narzędzi `tools/` | tools/README.md |

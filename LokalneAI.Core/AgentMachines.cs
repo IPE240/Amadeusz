@@ -6,20 +6,65 @@ namespace LokalneAI.Core;
 
 /// <summary>
 /// Inny komputer z listy Ustawienia → Gdzie liczyć: adres jego bramy (nazwa albo IP, port tylko gdy inny niż 11435).
-/// Zaznaczone (<see cref="Enabled"/>) liczą zapytania zamiast zajętego komputera głównego i dla podagentów zakładki Code.
-/// „Ten komputer” nie jest wpisem — to przełącznik <see cref="Storage.AppSettings.AgentsUseThisComputer"/>; komputer główny
-/// wskazuje <see cref="Storage.AppSettings.ComputeOn"/>.
+/// Zaznaczone (<see cref="Enabled"/>) liczą zapytania zamiast zajętego komputera głównego i dla podagentów zakładki Code —
+/// ale tylko potwierdzone (<see cref="ConfirmedFingerprint"/>, decyzja z 2026-11-27). „Ten komputer” nie jest wpisem — to
+/// przełącznik <see cref="Storage.AppSettings.AgentsUseThisComputer"/>; komputer główny wskazuje <see cref="Storage.AppSettings.ComputeOn"/>.
 /// </summary>
 public sealed class AgentMachineSetting
 {
     /// <summary>Adres, jak w „Gdzie liczyć”: <c>PC-ODS12</c>, <c>10.0.0.50</c> albo <c>10.0.0.50:12000</c>.</summary>
     public string Address { get; set; } = "";
 
-    /// <summary>Nazwa komputera z jego odpowiedzi (<c>/lokalneai/info</c>); null, dopóki nie sprawdzono.</summary>
+    /// <summary>Nazwa komputera z jego odpowiedzi (<c>/lokalneai/info</c>); null, dopóki nie sprawdzono. Sam ją podaje — to opis, nie dowód.</summary>
     public string? Name { get; set; }
 
-    /// <summary>Pole wyboru w wierszu: wolno na nim liczyć. Odznaczony zostaje na liście, ale nic do niego nie idzie.</summary>
-    public bool Enabled { get; set; } = true;
+    /// <summary>
+    /// Pole wyboru w wierszu: wolno na nim liczyć. Odznaczony zostaje na liście, ale nic do niego nie idzie. Nowy wiersz jest
+    /// odznaczony, a niepotwierdzonego nie da się zaznaczyć (<see cref="Storage.AppSettings.Normalize"/> odznacza go).
+    /// </summary>
+    public bool Enabled { get; set; }
+
+    /// <summary>
+    /// Odcisk SHA-256 certyfikatu bramy tego komputera, który użytkownik potwierdził — porównał pełny odcisk z Ustawieniami →
+    /// Udostępnianie tamtego komputera i kliknął „Tak”. Null = niepotwierdzony: nie liczy (ani jako zapasowy, ani dla podagentów),
+    /// a program nie wysyła mu zapytań ani hasła gościa. Zmiana certyfikatu tamtego komputera kasuje potwierdzenie.
+    /// </summary>
+    public string? ConfirmedFingerprint { get; set; }
+
+    /// <summary>Komputer potwierdzony (jest <see cref="ConfirmedFingerprint"/>).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsConfirmed => !string.IsNullOrWhiteSpace(ConfirmedFingerprint);
+
+    /// <summary>
+    /// Klucz odcisku certyfikatu dla adresu z listy — ten sam co <c>GatewayTrust.Key</c> po <c>GatewayServer.NormalizeUrl</c>:
+    /// <c>host:port</c> małymi literami, port 11435, gdy nie podany (<c>PC-ODS12</c> → <c>pc-ods12:11435</c>). Null = niepoprawny adres.
+    /// </summary>
+    public static string? PinKey(string? address)
+    {
+        var value = (address ?? "").Trim().TrimEnd('/');
+        if (value.Length == 0)
+        {
+            return null;
+        }
+
+        if (!value.Contains("://", StringComparison.Ordinal))
+        {
+            value = "https://" + value;
+        }
+
+        if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
+            || uri.Host.Length == 0 || uri.AbsolutePath.Length > 1)
+        {
+            return null;
+        }
+
+        var scheme = uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback ? Uri.UriSchemeHttp : Uri.UriSchemeHttps;
+        var explicitPort = !uri.IsDefaultPort || value.EndsWith(":" + uri.Port.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        var port = explicitPort ? uri.Port : Storage.AppSettings.DefaultGatewayPort;
+        return Uri.TryCreate(scheme + "://" + uri.Host + ":" + port.ToString(CultureInfo.InvariantCulture), UriKind.Absolute, out var normalized)
+            ? normalized.Authority.ToLowerInvariant()
+            : null;
+    }
 }
 
 /// <summary>

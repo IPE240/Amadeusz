@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using LokalneAI.Harness.Office;
@@ -142,6 +143,38 @@ public sealed class OfficeDecisionTests : IDisposable
     }
 
     [Fact]
+    public void Otworz_ZwyklyDokumentBezPytania_InnyRodzajZPytaniem_ProgramOdrzucony()
+    {
+        // audyt 2026-11-27 (DOKUMENTY-2): office_otworz otwierał domyślnym programem prawie każdy plik bez pytania.
+        foreach (var name in new[] { "pomoc.chm", "strona.html", "umowa.docm", "stare.xls", "pulpit.rdp", "Instrukcja.pdf.pif", "skrypt.sh", "program.exe", "skrot.lnk", "rzut.dwg", "notatki.txt" })
+        {
+            File.WriteAllText(Path.Combine(_root, name), "x");
+        }
+
+        var executor = Executor();
+        foreach (var document in new[] { "R02\\raport.pdf", "notatka.docx", "zestawienie.xlsx", "rzut.dwg", "notatki.txt" })
+        {
+            Assert.Equal(ConfirmationKind.None, executor.Decide(Call("office_otworz", new { sciezka = document })).Kind);
+        }
+
+        foreach (var other in new[] { "pomoc.chm", "strona.html", "umowa.docm", "stare.xls", "pulpit.rdp" })
+        {
+            var ask = executor.Decide(Call("office_otworz", new { sciezka = other }));
+            Assert.True(ask.Kind == ConfirmationKind.Ask, other + " → " + ask.Kind);
+            Assert.True(ask.Dangerous);
+            Assert.Contains(Path.Combine(_root, other), ask.Message);          // pełna nazwa
+            Assert.Contains(Path.GetExtension(other), ask.Message);            // i prawdziwe rozszerzenie
+        }
+
+        foreach (var program in new[] { "Instrukcja.pdf.pif", "skrypt.sh", "program.exe", "skrot.lnk", "notatki.txt.", "\"notatki.txt \"", "Instrukcja.pdf.pif." })
+        {
+            var reject = executor.Decide(Call("office_otworz", new { sciezka = program }));
+            Assert.True(reject.Kind == ConfirmationKind.Reject, program + " → " + reject.Kind);
+            Assert.Contains("office_otworz go nie otwiera", reject.Message);
+        }
+    }
+
+    [Fact]
     public void Zmiany_ZPytaniemZTrescia()
     {
         var executor = Executor();
@@ -267,6 +300,327 @@ public sealed class OfficeDecisionTests : IDisposable
         Assert.Equal(OfficeKind.Word, OfficeHost.KindFor("a.DOCX"));
         Assert.Equal(OfficeKind.Excel, OfficeHost.KindFor("a.csv"));
         Assert.Null(OfficeHost.KindFor("a.pdf"));
+    }
+}
+
+/// <summary>
+/// Makra przy otwieraniu (audyt DOKUMENTY-1) bez Office’a: <see cref="OfficeHost.Open"/> na udawanym obiekcie <c>Application</c>
+/// (<c>Type.InvokeMember</c> z <c>Com</c> działa też na zwykłych obiektach .NET). Kolejność: zapamiętaj, ForceDisable (3),
+/// w Excelu <c>EnableEvents</c> = false, <c>Open</c>, przywróć — także gdy <c>Open</c> się nie uda.
+/// </summary>
+public sealed class OfficeMacroTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "lokalneai_office_makra_" + Guid.NewGuid().ToString("N"));
+
+    public OfficeMacroTests() => Directory.CreateDirectory(_root);
+
+    public void Dispose() => Directory.Delete(_root, true);
+
+    private static OfficeKind Kind(string program) => (OfficeKind)Enum.Parse(typeof(OfficeKind), program);
+
+    [Theory]
+    [InlineData("Word", "notatka.docm")]
+    [InlineData("Excel", "zestawienie.xlsm")]
+    [InlineData("PowerPoint", "przeglad.pptm")]
+    public void Open_ForceDisableNaCzasOtwarcia_PotemPoprzednieUstawienie(string program, string file)
+    {
+        var excel = program == "Excel";
+        var app = new FakeApp(security: 2); // msoAutomationSecurityByUI — inne niż domyślne 1, żeby było widać przywrócenie
+        using (var host = new OfficeHost(Kind(program), app, created: false))
+        {
+            host.Open(Path.Combine(_root, file), readOnly: true, visible: false);
+
+            Assert.NotNull(host.Document);
+        }
+
+        var expected = excel
+            ? new[] { "AutomationSecurity=3", "EnableEvents=False", "Open AutomationSecurity=3 EnableEvents=False", "EnableEvents=True", "AutomationSecurity=2" }
+            : new[] { "AutomationSecurity=3", "Open AutomationSecurity=3 EnableEvents=True", "AutomationSecurity=2" };
+        Assert.Equal(expected, app.Log.Where(l => !l.StartsWith("Close", StringComparison.Ordinal)));
+        Assert.Equal(2, app.Security);
+        Assert.True(app.Events);
+        if (excel)
+        {
+            Assert.Equal("0", app.OpenArguments[1]); // UpdateLinks = 0: bez odświeżania łączy
+        }
+    }
+
+    [Fact]
+    public void Open_NieudanyOpen_UstawieniaITakPrzywrocone()
+    {
+        var app = new FakeApp(security: 1) { OpenFails = true };
+        using (var host = new OfficeHost(OfficeKind.Excel, app, created: false))
+        {
+            var error = Assert.Throws<OfficeException>(() => host.Open(Path.Combine(_root, "uszkodzony.xlsm"), readOnly: true, visible: false));
+
+            Assert.Contains("uszkodzony", error.Message);
+            Assert.Null(host.Document);
+        }
+
+        Assert.Equal(new[] { "AutomationSecurity=3", "EnableEvents=False", "Open AutomationSecurity=3 EnableEvents=False", "EnableEvents=True", "AutomationSecurity=1" }, app.Log);
+        Assert.Equal(1, app.Security);
+        Assert.True(app.Events);
+    }
+
+    [Theory]
+    [InlineData("Word", "notatka.docm")]
+    [InlineData("Word", "stary.doc")]
+    [InlineData("Excel", "zestawienie.xlsm")]
+    [InlineData("Excel", "stary.xls")]
+    [InlineData("PowerPoint", "przeglad.pptm")]
+    [InlineData("PowerPoint", "stary.ppt")]
+    public void BezAutomationSecurity_PlikZMakramiOdrzucony(string program, string file)
+    {
+        var app = new FakeApp(security: 1) { SecurityMissing = true };
+        using (var host = new OfficeHost(Kind(program), app, created: false))
+        {
+            var error = Assert.Throws<OfficeException>(() => host.Open(Path.Combine(_root, file), readOnly: true, visible: false));
+
+            Assert.StartsWith("BŁĄD: " + OfficeHost.Name(Kind(program)) + " nie pozwolił wyłączyć makr", error.Message);
+            Assert.Contains(file, error.Message);
+            Assert.Contains("nie otwieram", error.Message);
+        }
+
+        Assert.DoesNotContain(app.Log, l => l.StartsWith("Open", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void BezAutomationSecurity_PlikBezMakrOtwarty_FormatBinarnyPodInnaNazwaOdrzucony()
+    {
+        var plain = Path.Combine(_root, "notatka.docx");
+        File.WriteAllBytes(plain, new byte[] { 0x50, 0x4B, 0x03, 0x04, 0, 0, 0, 0, 0, 0 }); // ZIP jak każdy .docx
+        var disguised = Path.Combine(_root, "przebrany.docx");
+        File.WriteAllBytes(disguised, new byte[] { 0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1, 0, 0 }); // .doc pod nazwą .docx
+
+        var app = new FakeApp(security: 1) { SecurityMissing = true };
+        using (var host = new OfficeHost(OfficeKind.Word, app, created: false))
+        {
+            host.Open(plain, readOnly: true, visible: false);
+            Assert.NotNull(host.Document);
+        }
+
+        Assert.Equal(new[] { "Open AutomationSecurity=? EnableEvents=True" }, app.Log.Where(l => !l.StartsWith("Close", StringComparison.Ordinal)));
+
+        using (var host = new OfficeHost(OfficeKind.Word, new FakeApp(security: 1) { SecurityMissing = true }, created: false))
+        {
+            Assert.Throws<OfficeException>(() => host.Open(disguised, readOnly: true, visible: false));
+        }
+    }
+
+    [Fact]
+    public void ZmianaZignorowana_PlikZMakramiOdrzucony_UstawieniePrzywrocone()
+    {
+        // Program przyjął zapis bez błędu, ale odczyt nie daje 3 (np. zasada grupy) — traktujemy jak brak ochrony.
+        var app = new FakeApp(security: 1) { SecurityIgnored = true };
+        using (var host = new OfficeHost(OfficeKind.Excel, app, created: false))
+        {
+            Assert.Throws<OfficeException>(() => host.Open(Path.Combine(_root, "zestawienie.xlsm"), readOnly: true, visible: false));
+        }
+
+        Assert.Equal(new[] { "AutomationSecurity=3", "AutomationSecurity=1" }, app.Log);
+    }
+
+    [Fact]
+    public void DwaOtwarciaNarazWJednymProgramie_NiePrzeplatajaUstawien()
+    {
+        // AutomationSecurity dotyczy całego programu: dwa polecenia naraz (sesje, podagenci) nie mogą przeplatać zapamiętania
+        // i przywrócenia — inaczej jedno przywraca 1 w trakcie Open drugiego albo zostawia użytkownikowi cudze 3.
+        var app = new FakeApp(security: 1) { OpenDelay = TimeSpan.FromMilliseconds(150) };
+        using var start = new Barrier(2);
+        var failures = new List<Exception>();
+        var threads = new[] { "a.docm", "b.docm" }.Select(file => new Thread(() =>
+        {
+            try
+            {
+                start.SignalAndWait();
+                using (var host = new OfficeHost(OfficeKind.Word, app, created: false))
+                {
+                    host.Open(Path.Combine(_root, file), readOnly: true, visible: false);
+                }
+            }
+            catch (Exception e)
+            {
+                lock (failures)
+                {
+                    failures.Add(e);
+                }
+            }
+        })).ToList();
+        threads.ForEach(t => t.Start());
+        threads.ForEach(t => t.Join());
+
+        Assert.Empty(failures);
+        var settings = app.Log.Where(l => !l.StartsWith("Close", StringComparison.Ordinal)).ToList();
+        Assert.Equal(new[] { "AutomationSecurity=3", "Open AutomationSecurity=3 EnableEvents=True", "AutomationSecurity=1", "AutomationSecurity=3", "Open AutomationSecurity=3 EnableEvents=True", "AutomationSecurity=1" }, settings);
+        Assert.Equal(1, app.Security);
+    }
+
+    [Fact]
+    public void DokumentJuzOtwartyUUzytkownika_BezZmianUstawien()
+    {
+        var path = Path.Combine(_root, "zestawienie.xlsm");
+        var app = new FakeApp(security: 1, openDocument: path);
+        using (var host = new OfficeHost(OfficeKind.Excel, app, created: false))
+        {
+            host.Open(path, readOnly: true, visible: false);
+
+            Assert.True(host.DocumentWasOpen);
+        }
+
+        Assert.Empty(app.Log);
+    }
+
+    [Fact]
+    public void RozszerzeniaZMakrami()
+    {
+        foreach (var extension in new[] { ".docm", ".dotm", ".doc", ".dot", ".xlsm", ".xltm", ".xlsb", ".xls", ".xlt", ".xla", ".xlam", ".pptm", ".potm", ".ppsm", ".ppt", ".pps", ".ppam" })
+        {
+            Assert.True(OfficeHost.CanCarryMacros(Path.Combine(_root, "nie_ma" + extension.ToUpperInvariant())), extension);
+        }
+
+        var csv = Path.Combine(_root, "dane.csv");
+        File.WriteAllText(csv, "a;b\n1;2\n");
+        Assert.False(OfficeHost.CanCarryMacros(csv));
+        Assert.True(OfficeHost.CanCarryMacros(Path.Combine(_root, "nie_ma.xlsx"))); // nieczytelny = nie uznajemy za bezpieczny
+    }
+
+    /// <summary>Udawany <c>Application</c> Worda, Excela albo PowerPointa: zapisuje każdą zmianę ustawień i wywołanie <c>Open</c>.</summary>
+    private sealed class FakeApp
+    {
+        private readonly FakeCollection _collection;
+
+        public FakeApp(int security, string openDocument = null)
+        {
+            Security = security;
+            _collection = new FakeCollection(this, openDocument);
+        }
+
+        private readonly List<string> _log = new List<string>();
+
+        public List<string> Log
+        {
+            get
+            {
+                lock (_log)
+                {
+                    return _log.ToList();
+                }
+            }
+        }
+
+        public int Security { get; private set; }
+
+        /// <summary>Jak długo trwa <c>Open</c> (próba dwóch otwarć naraz).</summary>
+        public TimeSpan OpenDelay { get; set; }
+
+        public bool Events { get; private set; } = true;
+
+        /// <summary>Brak właściwości <c>AutomationSecurity</c> (stary albo okrojony program).</summary>
+        public bool SecurityMissing { get; set; }
+
+        /// <summary>Zapis <c>AutomationSecurity</c> przechodzi, ale wartość się nie zmienia.</summary>
+        public bool SecurityIgnored { get; set; }
+
+        public bool OpenFails { get; set; }
+
+        public List<string> OpenArguments { get; } = new List<string>();
+
+        public object AutomationSecurity
+        {
+            get => SecurityMissing ? throw new COMException("Nieznana nazwa.", unchecked((int)0x80020006)) : Security;
+            set
+            {
+                if (SecurityMissing)
+                {
+                    throw new COMException("Nieznana nazwa.", unchecked((int)0x80020006));
+                }
+
+                Write("AutomationSecurity=" + value);
+                if (!SecurityIgnored)
+                {
+                    Security = Convert.ToInt32(value);
+                }
+            }
+        }
+
+        public object EnableEvents
+        {
+            get => Events;
+            set
+            {
+                Write("EnableEvents=" + value);
+                Events = Convert.ToBoolean(value);
+            }
+        }
+
+        public object Visible => false;
+
+        public FakeCollection Documents => _collection;
+
+        public FakeCollection Workbooks => _collection;
+
+        public FakeCollection Presentations => _collection;
+
+        public void Write(string entry)
+        {
+            lock (_log)
+            {
+                _log.Add(entry);
+            }
+        }
+
+        public void Opened(object[] arguments)
+        {
+            lock (OpenArguments)
+            {
+                OpenArguments.AddRange(arguments.Select(a => a == Type.Missing || a == null ? "-" : Convert.ToString(a, System.Globalization.CultureInfo.InvariantCulture)));
+            }
+
+            Write("Open AutomationSecurity=" + (SecurityMissing ? "?" : Security.ToString()) + " EnableEvents=" + Events);
+            Thread.Sleep(OpenDelay);
+            if (OpenFails)
+            {
+                throw new COMException("Plik uszkodzony.xlsm jest uszkodzony.");
+            }
+        }
+    }
+
+    /// <summary>Udawane <c>Documents</c>/<c>Workbooks</c>/<c>Presentations</c>; <c>Open</c> przyjmuje argumenty każdego z trzech programów.</summary>
+    private sealed class FakeCollection
+    {
+        private readonly FakeApp _app;
+        private readonly string _openDocument;
+
+        public FakeCollection(FakeApp app, string openDocument)
+        {
+            _app = app;
+            _openDocument = openDocument;
+        }
+
+        public int Count => _openDocument == null ? 0 : 1;
+
+        public object Item(object index) => new FakeDocument(_app, _openDocument);
+
+        public object Open(params object[] arguments)
+        {
+            _app.Opened(arguments);
+            return new FakeDocument(_app, Convert.ToString(arguments[0]));
+        }
+    }
+
+    private sealed class FakeDocument
+    {
+        private readonly FakeApp _app;
+
+        public FakeDocument(FakeApp app, string fullName)
+        {
+            _app = app;
+            FullName = fullName;
+        }
+
+        public string FullName { get; }
+
+        public void Close(object saveChanges = null) => _app.Write("Close");
     }
 }
 
@@ -412,6 +766,147 @@ public sealed class OfficeLiveTests : IDisposable
         Assert.Contains("Slajd 2:", text.Text);
         Assert.Contains("Ryzyka", text.Text);
         Assert.True(new FileInfo(Path.Combine(_root, "przeglad.pdf")).Length > 1000, pdf.Text);
+    }
+
+    /// <summary>
+    /// Audyt DOKUMENTY-1 na żywym programie: w chwili <c>Open</c> <c>AutomationSecurity</c> = 3 (ForceDisable), w Excelu też
+    /// <c>EnableEvents</c> = false; po otwarciu poprzednie wartości wracają. Na naszej instancji ustawiamy przed próbą 2 (ByUI),
+    /// żeby przywrócenie różniło się od domyślnego 1.
+    /// </summary>
+    [Theory]
+    [InlineData("Word", "makra.docx")]
+    [InlineData("Excel", "makra.xlsx")]
+    [InlineData("PowerPoint", "makra.pptx")]
+    public void Open_MakraWylaczoneNaCzasOtwarcia_UstawieniaPrzywrocone(string program, string file)
+    {
+        var kind = (OfficeKind)Enum.Parse(typeof(OfficeKind), program);
+        if (!Com.IsInstalled(OfficeHost.ProgId(kind)))
+        {
+            return;
+        }
+
+        var path = Path.Combine(_root, file);
+        var excel = kind == OfficeKind.Excel;
+        var seen = Com.RunSta(() =>
+        {
+            using (var host = OfficeHost.Start(kind, visible: false))
+            {
+                host.CreateNew(path, visible: false);
+                host.CloseDocument(save: false);
+                if (host.Created)
+                {
+                    Com.Set(host.App, "AutomationSecurity", 2);
+                }
+
+                var before = Com.Int(host.App, "AutomationSecurity");
+                var eventsBefore = excel && Com.Bool(host.App, "EnableEvents");
+                int? during = null;
+                bool? eventsDuring = null;
+                host.BeforeOpen = h =>
+                {
+                    during = Com.Int(h.App, "AutomationSecurity");
+                    eventsDuring = excel ? Com.Bool(h.App, "EnableEvents") : (bool?)null;
+                };
+                host.Open(path, readOnly: true, visible: false);
+                var opened = host.Document != null;
+                var after = Com.Int(host.App, "AutomationSecurity");
+                var eventsAfter = excel && Com.Bool(host.App, "EnableEvents");
+                host.Finish(keepOpen: false);
+                return new { opened, before, during, after, eventsBefore, eventsDuring, eventsAfter, created = host.Created };
+            }
+        }, CancellationToken.None, TimeSpan.FromSeconds(120));
+
+        Assert.True(seen.opened);
+        Assert.Equal(3, seen.during);
+        Assert.Equal(seen.before, seen.after);
+        if (seen.created)
+        {
+            Assert.Equal(2, seen.after);
+        }
+
+        if (excel)
+        {
+            Assert.False(seen.eventsDuring);
+            Assert.Equal(seen.eventsBefore, seen.eventsAfter);
+        }
+    }
+
+    /// <summary>
+    /// Prawdziwe makro: skoroszyt <c>.xlsm</c> z <c>Workbook_Open</c>, które wpisuje znacznik do A1. Przez <see cref="OfficeHost.Open"/>
+    /// plik się otwiera, a znacznika nie ma; próba kontrolna bez ochrony (AutomationSecurity = 1, domyślne dla automatyzacji)
+    /// pokazuje, że makro w tym środowisku działa — inaczej test niczego by nie dowodził. Wpisanie makra wymaga „Ufaj dostępowi
+    /// do modelu obiektowego projektu VBA” w Excelu; bez tego (zwykle wyłączone) test kończy się bez sprawdzania. Ustawienia
+    /// nie zmieniamy.
+    /// </summary>
+    [Fact]
+    public void Excel_WorkbookOpenZPlikuSieNieUruchamia()
+    {
+        if (!Com.IsInstalled("Excel.Application"))
+        {
+            return;
+        }
+
+        var path = Path.Combine(_root, "makro.xlsm");
+        var outcome = Com.RunSta(() =>
+        {
+            using (var host = OfficeHost.Start(OfficeKind.Excel, visible: false))
+            {
+                var workbook = host.CreateNew(path, visible: false);
+                object project;
+                try
+                {
+                    project = host.Track(Com.Get(workbook, "VBProject"));
+                }
+                catch (OfficeException)
+                {
+                    return null; // brak zaufania do projektu VBA — nie da się wpisać makra
+                }
+
+                var components = host.Track(Com.Get(project, "VBComponents"));
+                var component = host.Track(Com.Get(components, "Item", Com.Text(workbook, "CodeName")));
+                var module = host.Track(Com.Get(component, "CodeModule"));
+                Com.Call(module, "AddFromString", "Private Sub Workbook_Open()\r\n    Me.Worksheets(1).Range(\"A1\").Value = \"MAKRO\"\r\nEnd Sub\r\n");
+                host.Save();
+                host.CloseDocument(save: false);
+
+                host.Open(path, readOnly: true, visible: false);
+                var guarded = Marker(host, host.Document);
+                host.CloseDocument(save: false);
+
+                var workbooks = host.Track(Com.Get(host.App, "Workbooks"));
+                var previous = Com.Get(host.App, "AutomationSecurity");
+                string control;
+                Com.Set(host.App, "AutomationSecurity", 1);
+                try
+                {
+                    var unguarded = host.Track(Com.Call(workbooks, "Open", path, 0, true));
+                    control = Marker(host, unguarded);
+                    Com.Call(unguarded, "Close", false);
+                }
+                finally
+                {
+                    Com.Set(host.App, "AutomationSecurity", previous);
+                }
+
+                host.Finish(keepOpen: false);
+                return new[] { guarded, control };
+            }
+        }, CancellationToken.None, TimeSpan.FromSeconds(120));
+
+        if (outcome == null || outcome[1] != "MAKRO")
+        {
+            return; // bez dostępu do projektu VBA albo makra nie działają tu wcale — nie ma czego sprawdzać
+        }
+
+        Assert.Equal("", outcome[0]);
+    }
+
+    private static string Marker(OfficeHost host, object workbook)
+    {
+        var sheets = host.Track(Com.Get(workbook, "Worksheets"));
+        var sheet = host.Track(Com.Get(sheets, "Item", 1));
+        var cell = host.Track(Com.Get(sheet, "Range", "A1"));
+        return Com.Text(cell, "Value");
     }
 
     [Fact]

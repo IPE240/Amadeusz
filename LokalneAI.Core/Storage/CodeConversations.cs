@@ -53,6 +53,15 @@ public sealed class CodeConversation
 
     /// <summary>To, co dostaje model przy wznowieniu: wiadomości <c>user</c>/<c>assistant</c> bez polecenia systemowego.</summary>
     public List<CodeConversationMessage> History { get; set; } = [];
+
+    /// <summary>
+    /// Zasada chmury historii (<c>HistoryCloudRule</c> w LokalneAI.Harness): dostawcy (<c>anthropic</c>, <c>openai</c>, <c>google</c>),
+    /// którym wolno wysłać <see cref="History"/> — część wspólna pól „chmura” umiejętności, które w tej rozmowie działały (także
+    /// u podagentów), zawężona po czytaniu danych samego Amadeusza. Zostaje po odznaczeniu umiejętności i zmianie modelu. Pusta lista =
+    /// tylko modele lokalne; null = bez ograniczeń albo plik sprzed tej zmiany (okno liczy wtedy zasadę z <see cref="Profiles"/>).
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? HistoryCloudProviders { get; set; }
 }
 
 /// <summary>Wpis widoczny w oknie rozmowy.</summary>

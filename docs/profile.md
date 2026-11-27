@@ -51,6 +51,38 @@ Gotowe profile:
 
 Krok po kroku, jak dodać nową umiejętność, pokazuje przycisk „Jak dodać nowe umiejętności” w Ustawienia → Umiejętności (instrukcja HTML otwiera się w przeglądarce).
 
+## Gdzie leżą umiejętności i ich dane (okno Amadeusza)
+
+Amadeusz jest instalowany jak zwykły program (`%ProgramFiles%\Amadeusz`, tylko do odczytu) i **niczego nie zapisuje w folderze
+instalacji** (decyzja z 2026-11-27). Układ ustala `SkillLocations` (`LokalneAI.Core`):
+
+| Co | Gdzie | Uwagi |
+|---|---|---|
+| umiejętności z instalatora | `profile\<nazwa>\` obok programu | tylko do odczytu; każda aktualizacja wgrywa je od nowa |
+| umiejętności przy pracy z repozytorium | `profile\` repozytorium | tylko gdy program działa z wyniku budowania, a folder nadrzędny ma `LokalneAI.sln` i `profile\`; innego szukania w górę nie ma |
+| **własne umiejętności** użytkownika | `%LOCALAPPDATA%\LokalneAI\umiejetnosci\<nazwa>\` | ten sam format plików; otwiera je „Otwórz folder umiejętności”; umiejętność z instalatora wygrywa z własną o tej samej nazwie (własna jest pomijana z uwagą w Ustawieniach → Umiejętności) |
+| wiedza pobrana z repozytoriów | `%LOCALAPPDATA%\LokalneAI\wiedza\<nazwa>\zrodla\…` | zapisuje ją aktualizacja wiedzy (niżej) |
+| własne notatki do umiejętności z instalatora | `%LOCALAPPDATA%\LokalneAI\wiedza\<nazwa>\` poza `zrodla\` | każdy `.md`/`.txt`; glosariusze `.txt`/`.tsv`/`.csv`; `CZYTAJ.md` pomijany |
+| źródła wiedzy zmienione przez użytkownika | `%APPDATA%\LokalneAI\zrodla\<nazwa>.json` | używane ZAMIAST `zrodla.json` umiejętności; zapisuje je okno „Źródła wiedzy…” |
+| kopie repozytoriów | `%LOCALAPPDATA%\LokalneAI\repo` | pamięć podręczna gita |
+
+Zasady okna dla umiejętności (audyt bezpieczeństwa 2026-11-27):
+
+- **Polecenia wykonują tylko umiejętności z instalatora, które program zna** (po nazwie folderu: `tekla` — most TeklaBridge
+  albo symulator, `pliki`, `komputer`, `office`, `ocr`, `czytanie`, `rfem`, `amadeusz`, `whiteboard`, a z `narzedzia_sql` — baza).
+  Każda inna umiejętność z poleceniami w `narzedzia.json` — w tym **każda własna** — działa jako sama wiedza: jej polecenia nie
+  trafiają do modelu, a rozmowa mówi „program nie obsługuje poleceń umiejętności X — działa jako sama wiedza”. Własna umiejętność
+  nie dostaje też bazy (`narzedzia_sql`, `poswiadczenie`).
+- **Szablon polecenia Tekli** (`szablon` w `narzedzia.json`) musi być ścieżką względną bez `..` wewnątrz `szablony\` umiejętności.
+- **Ta sama nazwa polecenia w dwóch zaznaczonych umiejętnościach:** definicję i wykonawcę daje pierwsza z nich (kolejność listy).
+  Polecenie o nazwie narzędzia wbudowanego (`szukaj_wiedzy`, `czytaj_strone`…) jest pomijane.
+- **Policjant od gita:** w folderze instalacji, w `profile\`, we własnych umiejętnościach i w wiedzy użytkownika nie może być
+  plików ani folderów `.git`, `.gitmodules`, `.gitattributes`, `.gitconfig`, `.githooks` (`.gitignore` wolno). Umiejętność,
+  której dotyczy znalezisko, nie jest wczytywana; program pokazuje przy starcie okienko z listą ścieżek, uwagę w Ustawieniach →
+  Umiejętności i wpis w `%LOCALAPPDATA%\LokalneAI\bezpieczenstwo.log`. Dlatego własnej umiejętności nie robi się przez
+  `git clone` do folderu umiejętności.
+- **Granice z `profil.json`:** `max_krokow` 1–24, `max_wywolan_w_kroku` 1–8, `temperatura` 0–1 (wartości spoza zakresu są obcinane).
+
 | Plik | Obowiązkowy | Co zawiera |
 |---|---|---|
 | `profil.json` | nie | ustawienia (niżej) |
@@ -59,7 +91,7 @@ Krok po kroku, jak dodać nową umiejętność, pokazuje przycisk „Jak dodać 
 | `narzedzia.json` | tak | polecenia gospodarza z parametrami (JSON Schema) |
 | `przyklady.jsonl` | nie | przykłady „polecenie → wywołania”, po jednym JSON w linii |
 | `wiedza\*.md` | nie | dłuższe notatki; model sięga po nie narzędziem `szukaj_wiedzy` (także z podfolderów, `.md` i `.txt`) |
-| `zrodla.json` | nie | repozytoria i adresy, z których dokumentacja aktualizuje się sama do `wiedza\zrodla\` |
+| `zrodla.json` | nie | repozytoria i adresy, z których dokumentacja aktualizuje się sama (w oknie Amadeusza do folderu wiedzy użytkownika, w bibliotece domyślnie do `wiedza\zrodla\`) |
 | `testy.jsonl` | nie | zestaw testów dla `LokalneAI.Eval` |
 | `szablony\*.cs` | nie | szablony skryptów (profil `tekla`: skrypty C# 5 dla mostu TeklaBridge) |
 
@@ -70,7 +102,8 @@ Krok po kroku, jak dodać nową umiejętność, pokazuje przycisk „Jak dodać 
 | Zasady zachowania („nie zgaduj profilu”, „pytaj o id”) | `system.md` | krótko; trafia do każdego pytania |
 | Najważniejsze pojęcia i jednostki | `karta.md` | krótko (każde słowo zajmuje kontekst w każdym pytaniu) |
 | Dłuższa dokumentacja, instrukcje, opisy | `wiedza\*.md` | dowolnie dużo; model szuka w niej narzędziem `szukaj_wiedzy`, gdy czegoś nie wie |
-| Dokumentacja z repozytorium | przycisk **Źródła wiedzy…** w oknie asystenta (zapisuje `zrodla.json`) | wklej adres repozytorium i wzorce plików; aktualizuje się samo (niżej) |
+| Dokumentacja z repozytorium | `zrodla.json` umiejętności (autor) albo przycisk **Źródła wiedzy…** w oknie asystenta (użytkownik; zapisuje `%APPDATA%\LokalneAI\zrodla\<nazwa>.json`, który zastępuje `zrodla.json`) | wklej adres repozytorium i wzorce plików; aktualizuje się samo (niżej) |
+| Własne notatki użytkownika do umiejętności z instalatora | `%LOCALAPPDATA%\LokalneAI\wiedza\<nazwa>\*.md` | folder umiejętności jest tylko do odczytu; te pliki model przeszukuje razem z wiedzą umiejętności |
 | Glosariusz (pary terminów) | `wiedza\*.txt` (`.tsv`, `.csv`) — jedna para w wierszu: `expansion joint – kompensator` | model nie musi szukać: sesja sama znajduje w poleceniu (i w tekście z narzędzi, np. dokumencie Word) terminy z glosariusza, także odmienione, i dokleja ich odpowiedniki (`Glossary`) |
 | Wspólny plik biura na dysku (np. glosariusz dla wszystkich) | **Źródła wiedzy… → Pliki i foldery na dysku** | ścieżka tylko w ustawieniach komputera (`AppSettings.DiskKnowledge`); plik czytany przy każdej nowej sesji, kopia w `%LOCALAPPDATA%\LokalneAI\wiedza_z_dysku\` na czas, gdy dysk jest niedostępny |
 
@@ -88,8 +121,21 @@ nie widzi. Nowy profil zaczyna się od kopii [szablony/profil](../szablony/profi
 ]}
 ```
 
-- Pliki trafiają do `wiedza\zrodla\<repozytorium>\…`. Twoje notatki w `wiedza\` zostają nietknięte i nic nie jest kasowane.
-- Repozytoria prywatne działają, jeśli `git` na danym komputerze ma dostęp (to samo logowanie co przy `git clone`).
+- Pliki trafiają do `%LOCALAPPDATA%\LokalneAI\wiedza\<umiejętność>\zrodla\<repozytorium>\…` (okno Amadeusza; biblioteka
+  bez `KnowledgeSyncOptions.KnowledgeFolder` — do `wiedza\zrodla\` profilu). Notatki zostają nietknięte i nic nie jest kasowane.
+- Repozytoria prywatne działają, jeśli `git` na danym komputerze ma dostęp (to samo logowanie co przy `git clone`); git nie
+  pyta wtedy o hasło w okienku — brak dostępu to błąd źródła.
+- **Zasady dla pól** (`KnowledgeSync.Validate`; źródło, które ich nie spełnia, jest pomijane z błędem — plik umiejętności
+  nie może zapisać niczego poza folderem wiedzy ani dopisać opcji gitowi):
+  - `repo` i `url`: tylko `https://`, tylko `github.com` i `raw.githubusercontent.com` (lista stała w programie), bez spacji,
+    cudzysłowów, `@`, portu i `..`;
+  - `galaz`: litery, cyfry i `. _ / -`, nie od myślnika;
+  - `pliki`: wzorce względne, bez `..`, litery dysku i ukośnika na początku; kopiowane są tylko pliki `.md`, `.txt`, `.json`,
+    `.csv`, `.tsv`, nigdy nic ze ścieżki z członem zaczynającym się od `.git` (także `.github`);
+  - `cel`: jedna nazwa folderu (typ `git`) albo pliku z dozwolonym rozszerzeniem (typ `url`) z liter, cyfr i `. _ -`, bez ścieżki;
+  - `token_env`: tylko `GITHUB_TOKEN` albo `GH_TOKEN`; token idzie wyłącznie do tych dwóch serwerów, a zapytanie z tokenem
+    nie przyjmuje przekierowań;
+  - limity: plik do 5 MB, źródło do 50 MB i 2000 plików.
 - Kiedy: okno pół-harnessu samo aktualizuje wiedzę, gdy od ostatniego razu minęło ponad 6 godzin. Jest też przycisk
   „Aktualizuj wiedzę”, a z wiersza poleceń (np. w Harmonogramie zadań): `LokalneAI.Eval wiedza --profil profile\cde`.
 - Wzorce: `docs/*.md` (jeden folder), `docs/**/*.md` (z podfolderami), konkretne pliki.
@@ -124,7 +170,7 @@ przeliczony początek rozmowy, więc ten sam początek liczy się szybko. Koszt 
   "zakonczenie": "auto",                         // "auto" = po udanych poleceniach koniec bez dodatkowego wywołania modelu; "model" = model pisze odpowiedź;
                                                  // "mieszane" = koniec po zmianach (i poleceniach z "konczy_ture"), a po samym czytaniu model widzi wynik i decyduje dalej
   "narzedzia_wbudowane": ["szukaj_wiedzy", "kalkulator"],
-  "narzedzia_sql": ["zapytanie_sql"],            // argument "sql" przechodzi przez strażnika SQL
+  "narzedzia_sql": ["zapytanie_sql"],            // argument "sql" przechodzi DODATKOWO przez strażnika SQL (strażnik bezpieczeństwa działa i tak)
   "sprawdzaj_liczby": true,                      // liczby w odpowiedzi muszą być w wynikach narzędzi
   "id_zero_to_poprzedni": true,                  // "id": 0 = element z poprzedniego wywołania w tym kroku
   "max_krokow": 12,                              // kroki modelu na jedno polecenie (domyślnie 12; 2026-11-19 podwojone we wszystkich profilach do prób)

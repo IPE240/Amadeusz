@@ -60,6 +60,9 @@ public partial class WhiteboardView : UserControl, IWhiteboardSurface
     private ILlmClient? _llm;
     private string _sessionKey = "";
     private List<LlmMessage>? _history;
+
+    /// <summary>Zasada chmury historii tablicy (HistoryCloudRule) — przenoszona razem z <see cref="_history"/> do nowej sesji; null = bez ograniczeń.</summary>
+    private IReadOnlyList<string>? _historyCloud;
     private string? _handwritingKey;
     private (string? Text, double Confidence) _handwriting;
     private double _boardWidth;
@@ -87,7 +90,12 @@ public partial class WhiteboardView : UserControl, IWhiteboardSurface
         PreviewKeyDown += View_PreviewKeyDown;
         DataObject.AddPastingHandler(PromptBox, Prompt_Pasting);
         Answers.ShowInput = false;
-        Answers.NewSessionClicked += (_, _) => _history = null;
+        Answers.NewSessionText = "Nowa rozmowa";
+        Answers.NewSessionClicked += (_, _) =>
+        {
+            _history = null;
+            _historyCloud = null;
+        };
         _last = Capture();
         ApplyEditingMode();
         UpdateHint();
@@ -143,10 +151,11 @@ public partial class WhiteboardView : UserControl, IWhiteboardSurface
 
         (_llm as IDisposable)?.Dispose();
         _llm = null;
-        var (session, llm) = _code.CreateBoardSession(_executor, Answers, _history, CodeSkillsBox.IsChecked == true);
+        var (session, llm) = _code.CreateBoardSession(_executor, Answers, _history, _historyCloud?.ToList(), CodeSkillsBox.IsChecked == true);
         _llm = llm;
         _sessionKey = SessionKey();
         _history = null;
+        _historyCloud = null;
         return session;
     }
 
@@ -167,8 +176,13 @@ public partial class WhiteboardView : UserControl, IWhiteboardSurface
         if (Answers.Session is { } session && !Answers.IsBusy && SessionKey() != _sessionKey)
         {
             _history = session.History.ToList();
+            // Wyniki umiejętności z Code (np. cde) zostają w historii także po odznaczeniu „z umiejętnościami z Code” — ich zasada chmury też.
+            _historyCloud = session.HistoryCloudProviders;
             Answers.ResetSession();
-            Answers.AddInfo("Od teraz: " + (_contextProvider?.Invoke().ModelLabel ?? "inny model") + (CodeSkillsBox.IsChecked == true ? " z umiejętnościami z Code" : "") + " (rozmowa trwa dalej).");
+            var context = _contextProvider?.Invoke();
+            var refusal = _history.Count == 0 ? null : HistoryCloudRule.Refusal(_historyCloud, context?.Cloud?.Id, context?.ModelLabel);
+            Answers.AddInfo("Od teraz: " + (context?.ModelLabel ?? "inny model") + (CodeSkillsBox.IsChecked == true ? " z umiejętnościami z Code" : "")
+                + (refusal is null ? " (rozmowa trwa dalej)." : ". " + refusal));
         }
     }
 
@@ -225,7 +239,9 @@ public partial class WhiteboardView : UserControl, IWhiteboardSurface
 
             RefreshStatus();
             var shown = description.Length > 600 ? description[..600] + "…" : description;
-            return await Answers.SendAsync(description + "\n\n" + text, images, text, shown);
+            // Opis tablicy (teksty, OCR obrazów, napisy modelu) to dołączone dane, nie polecenie: adresy i domeny z niego nie są
+            // „od użytkownika”, a prośby („sprawdź w internecie”) sesja rozpoznaje tylko w tekście z pola pod tablicą.
+            return await Answers.SendAsync(new TurnInput { Command = text, Attachments = { description }, Images = images }, text, shown);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {

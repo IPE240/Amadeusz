@@ -6,10 +6,14 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Connections;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Server.Kestrel.Https;
+using HttpProtocols = Microsoft.AspNetCore.Server.Kestrel.Core.HttpProtocols;
+using ListenOptions = Microsoft.AspNetCore.Server.Kestrel.Core.ListenOptions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -32,8 +36,29 @@ public sealed record ProbeResult(PeerInfo? Info, string? Error)
     /// <summary>Brama pokazała inny certyfikat niż zapamiętany — połączenie przerwane (zgoda: <see cref="GatewayTrust.Accept"/>).</summary>
     public bool CertificateChanged { get; init; }
 
+    /// <summary>
+    /// Adres nie ma jeszcze potwierdzonego odcisku, a <see cref="GatewayTrust"/> nie zapamiętuje go sam
+    /// (<see cref="GatewayTrust.PinsOnFirstContact"/> = false) — połączenie przerwane przed wysłaniem czegokolwiek;
+    /// <see cref="Fingerprint"/> to odcisk do pokazania użytkownikowi (zgoda: <see cref="GatewayTrust.Accept"/>).
+    /// </summary>
+    public bool Unconfirmed { get; init; }
+
     /// <summary>Brama odrzuciła hasło gościa (brak, złe albo przerwa po błędnych hasłach).</summary>
     public bool PasswordRejected { get; init; }
+}
+
+/// <summary>Zapytanie z tego PC zostało policzone (zdarzenie <see cref="GatewayServer.Computed"/>; do okna: „ostatnio liczył …”).</summary>
+/// <param name="Program">Program z nagłówka <c>X-LokalneAI-Program</c> (np. „Czat”, „Code: tekla”).</param>
+/// <param name="Computer">
+/// Komputer, który policzył: nazwa tego PC albo innego komputera (z listy „Gdzie liczyć” — nazwa zapisana przy nim, inaczej ta, którą
+/// podał jego opis). To samo idzie w nagłówku odpowiedzi <c>X-LokalneAI-Liczyl</c>.
+/// </param>
+/// <param name="Address">Adres bramy tamtego komputera (<c>host:port</c>); null = policzył ten komputer.</param>
+/// <param name="At">Kiedy odpowiedź się skończyła.</param>
+public sealed record ComputedRequest(string Program, string Computer, string? Address, DateTimeOffset At)
+{
+    /// <summary>Policzył ten komputer (jego Ollama).</summary>
+    public bool ThisComputer => Address is null;
 }
 
 /// <summary>
@@ -48,6 +73,10 @@ public sealed record ProbeResult(PeerInfo? Info, string? Error)
 /// udostępnianie (<see cref="SharingStopped"/>);</item>
 /// <item>przepuszcza tylko liczenie i odczyt (czat, generowanie, embeddingi, lista modeli); pobieranie, kasowanie
 /// i tworzenie modeli są zablokowane;</item>
+/// <item>gościom zostawia w <c>options</c> tylko sposób losowania i długość (<see cref="GuestModelOptions"/>), przycina długość
+/// odpowiedzi (<see cref="GatewayOptions.MaxPredictForOthers"/>) i czas liczenia (<see cref="GatewayOptions.GuestRequestTimeout"/>),
+/// a port dla nich ma limit połączeń (<see cref="GatewayOptions.MaxGuestConnections"/>) i tylko TLS 1.2/1.3;</item>
+/// <item>nie udostępnia, gdy Ollama tego PC jest widoczna w sieci z pominięciem bramy (<see cref="OllamaExposure"/>);</item>
 /// <item>odrzuca zapytania z przeglądarek (nagłówek <c>Origin</c>), żeby strona internetowa nie mogła użyć modelu.</item>
 /// </list>
 /// Treści zapytań brama nie zapisuje; w kolejce widać tylko komputer, program, model i czas.
@@ -99,6 +128,7 @@ public sealed class GatewayServer : IAsyncDisposable
     private X509Certificate2? _temporaryCertificate;
     private bool _watchingNetwork;
     private int _networkCheck;
+    private int _guestConnections;
 
     /// <summary>Tworzy bramę (jeszcze nie słucha — <see cref="StartAsync"/>).</summary>
     public GatewayServer(GatewayOptions options)
@@ -155,8 +185,23 @@ public sealed class GatewayServer : IAsyncDisposable
     /// <summary>Dlaczego nie udało się otworzyć portu w sieci (null = bez problemu).</summary>
     public string? LanError { get; private set; }
 
+    /// <summary>
+    /// Wynik ostatniego sprawdzenia Ollamy przed udostępnianiem (<see cref="GatewayOptions.OllamaExposureCheck"/>): opis, gdy Ollama
+    /// tego PC jest dostępna z sieci z pominięciem bramy — wtedy brama nie udostępnia. Null = w porządku albo nie sprawdzano.
+    /// </summary>
+    public string? OllamaExposureProblem { get; private set; }
+
+    /// <summary>Ile połączeń jest teraz otwartych na porcie dla innych komputerów (do testów limitu <see cref="GatewayOptions.MaxGuestConnections"/>).</summary>
+    internal int GuestConnections => Volatile.Read(ref _guestConnections);
+
     /// <summary>Krótkie zdarzenia do okna, np. „PC-B · Czat: policzone w 12,3 s” (wątek w tle).</summary>
     public event EventHandler<string>? Activity;
+
+    /// <summary>
+    /// Zapytanie z tego PC (okno, programy, podagent „Ten komputer”) zostało policzone — tu albo na innym komputerze z „Gdzie liczyć”
+    /// (wątek w tle). Treści nie ma, tylko program, komputer i czas.
+    /// </summary>
+    public event EventHandler<ComputedRequest>? Computed;
 
     /// <summary>
     /// Brama sama wyłączyła udostępnianie, bo zmienił się adres sieciowy tego komputera (argument: opis po polsku; wątek w tle).
@@ -274,7 +319,8 @@ public sealed class GatewayServer : IAsyncDisposable
         {
             if (trust?.ProblemFor(key) is { } problem)
             {
-                return new ProbeResult(null, problem) { CertificateChanged = true, Fingerprint = trust.SeenFingerprint(key) };
+                var pinned = trust.PinFor(key) is not null;
+                return new ProbeResult(null, problem) { CertificateChanged = pinned, Unconfirmed = !pinned, Fingerprint = trust.SeenFingerprint(key) };
             }
 
             if (uri.Scheme == Uri.UriSchemeHttps && e.InnerException is System.Security.Authentication.AuthenticationException or IOException)
@@ -581,11 +627,23 @@ public sealed class GatewayServer : IAsyncDisposable
     }
 
     /// <summary>
+    /// Opcje modelu (<c>options</c>), które gość może ustawić: tylko sposób losowania i długość. Pozostałe (np. <c>num_gpu</c>,
+    /// <c>num_thread</c>, <c>num_batch</c>, <c>main_gpu</c>, <c>use_mmap</c>, <c>use_mlock</c>, <c>numa</c>, <c>low_vram</c>) zmieniają
+    /// sposób wczytania modelu — Ollama przeładowałaby model właściciela albo zepchnęła go na procesor — więc brama je usuwa.
+    /// </summary>
+    internal static readonly IReadOnlySet<string> GuestModelOptions = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "temperature", "top_p", "top_k", "min_p", "repeat_penalty", "repeat_last_n", "presence_penalty", "frequency_penalty",
+        "seed", "stop", "num_ctx", "num_predict",
+    };
+
+    /// <summary>
     /// Sprawdza zapytanie innego komputera i dopasowuje je do zasad tego PC: model z listy dozwolonych (nazwa dokładna —
     /// <see cref="GatewayModels.Exact"/>; model domyślny tego PC zawsze, także pod nazwą z Ollamy <paramref name="defaultName"/>),
-    /// kontekst nie większy niż <see cref="GatewayOptions.MaxContextForOthers"/> (większy = błąd, nie ciche obcięcie; brak
-    /// <c>num_ctx</c> = ten kontekst, żeby ustawienie z pliku modelu nie obeszło limitu) i <c>keep_alive</c> tego PC.
-    /// Zwraca opis błędu albo null. Nazwy pól sprawdza wcześniej <see cref="ParseBody"/>.
+    /// w <c>options</c> tylko <see cref="GuestModelOptions"/>, kontekst nie większy niż <see cref="GatewayOptions.MaxContextForOthers"/>
+    /// (większy = błąd, nie ciche obcięcie; brak <c>num_ctx</c> = ten kontekst, żeby ustawienie z pliku modelu nie obeszło limitu),
+    /// długość odpowiedzi najwyżej <see cref="GatewayOptions.MaxPredictForOthers"/> (<c>num_predict</c>; w API zgodnym z OpenAI
+    /// <c>max_tokens</c>) i <c>keep_alive</c> tego PC. Zwraca opis błędu albo null. Nazwy pól sprawdza wcześniej <see cref="ParseBody"/>.
     /// </summary>
     internal static string? ApplyLimitsForOthers(JsonObject body, string path, GatewayOptions options, string? defaultName = null)
     {
@@ -596,10 +654,19 @@ public sealed class GatewayServer : IAsyncDisposable
                 + $"Modelu {PeerInfo.Clean(wanted, 120)} nie ma na tej liście (nazwa musi być dokładnie taka jak na liście).";
         }
 
+        var generates = path.Equals("/api/chat", StringComparison.OrdinalIgnoreCase) || path.Equals("/api/generate", StringComparison.OrdinalIgnoreCase)
+            || path.Equals("/v1/chat/completions", StringComparison.OrdinalIgnoreCase) || path.Equals("/v1/completions", StringComparison.OrdinalIgnoreCase);
+
         // API zgodne z OpenAI (/v1/…) nie ma pola na kontekst ani keep_alive — Ollama liczy je z własnym kontekstem domyślnym.
+        // Długość odpowiedzi ogranicza max_tokens; „options”, gdyby przyszło, przechodzi te same ograniczenia co w API Ollamy.
         if (!path.StartsWith("/api/", StringComparison.OrdinalIgnoreCase))
         {
-            return null;
+            if (generates)
+            {
+                LimitOpenAiTokens(body, options.MaxPredictForOthers);
+            }
+
+            return body["options"] is JsonObject openAiOptions ? LimitModelOptions(openAiOptions, options, generates, addMissing: false) : null;
         }
 
         if (body["options"] is not JsonObject modelOptions)
@@ -607,7 +674,28 @@ public sealed class GatewayServer : IAsyncDisposable
             body["options"] = modelOptions = new JsonObject();
         }
 
-        if (modelOptions["num_ctx"] is JsonValue value && value.GetValueKind() == JsonValueKind.Number && value.TryGetValue<double>(out var context))
+        var error = LimitModelOptions(modelOptions, options, generates, addMissing: true);
+        if (error is not null)
+        {
+            return error;
+        }
+
+        body["keep_alive"] = options.KeepAliveForOthers;
+        return null;
+    }
+
+    /// <summary>
+    /// <c>options</c> gościa: usuwa pola spoza <see cref="GuestModelOptions"/>, sprawdza <c>num_ctx</c> i przycina <c>num_predict</c>
+    /// (przy liczeniu tekstu). Z <paramref name="addMissing"/> brakujący <c>num_ctx</c> i <c>num_predict</c> dostają limit tego PC.
+    /// </summary>
+    private static string? LimitModelOptions(JsonObject modelOptions, GatewayOptions options, bool generates, bool addMissing)
+    {
+        foreach (var name in modelOptions.Select(p => p.Key).Where(k => !GuestModelOptions.Contains(k)).ToList())
+        {
+            modelOptions.Remove(name);
+        }
+
+        if (modelOptions["num_ctx"] is JsonValue value && value.GetValueKind() == JsonValueKind.Number && value.TryGetValue<double>(out var context) && context >= 1)
         {
             if (context > options.MaxContextForOthers)
             {
@@ -615,14 +703,43 @@ public sealed class GatewayServer : IAsyncDisposable
                     + $"a to zapytanie chce {context:0}. Zmniejsz kontekst albo licz na swoim komputerze.";
             }
         }
-        else
+        else if (addMissing || modelOptions.ContainsKey("num_ctx"))
         {
             modelOptions["num_ctx"] = options.MaxContextForOthers;
         }
 
-        body["keep_alive"] = options.KeepAliveForOthers;
+        var limit = options.MaxPredictForOthers;
+        if (generates && limit > 0 && !IsCount(modelOptions["num_predict"], limit) && (addMissing || modelOptions.ContainsKey("num_predict")))
+        {
+            // Brak, 0 i wartości ujemne znaczą w Ollamie „pisz do końca” — gość dostaje limit tego PC.
+            modelOptions["num_predict"] = limit;
+        }
+
         return null;
     }
+
+    /// <summary>API zgodne z OpenAI: <c>max_tokens</c> zawsze najwyżej <paramref name="limit"/>, <c>max_completion_tokens</c> — gdy jest.</summary>
+    private static void LimitOpenAiTokens(JsonObject body, int limit)
+    {
+        if (limit <= 0)
+        {
+            return;
+        }
+
+        if (!IsCount(body["max_tokens"], limit))
+        {
+            body["max_tokens"] = limit;
+        }
+
+        if (body.ContainsKey("max_completion_tokens") && !IsCount(body["max_completion_tokens"], limit))
+        {
+            body["max_completion_tokens"] = limit;
+        }
+    }
+
+    /// <summary>Liczba od 1 do <paramref name="limit"/>.</summary>
+    private static bool IsCount(JsonNode? node, int limit)
+        => node is JsonValue value && value.GetValueKind() == JsonValueKind.Number && value.TryGetValue<double>(out var number) && number >= 1 && number <= limit;
 
     /// <summary>
     /// Czyta treść zapytania jako obiekt JSON i sprawdza nazwy pól. Ollama dopasowuje pola bez względu na wielkość liter
@@ -767,6 +884,7 @@ public sealed class GatewayServer : IAsyncDisposable
 
         var options = _options;
         LanError = null;
+        OllamaExposureProblem = null;
         LanPort = 0;
         _lanNetworks = [];
         if (options.ShareOnLan)
@@ -781,6 +899,12 @@ public sealed class GatewayServer : IAsyncDisposable
             {
                 LanError = "Nie udostępniam: ten komputer nie ma sieci lokalnej z prywatnym adresem IPv4 (10.x, 172.16–31.x, 192.168.x). "
                     + "Przez VPN i poza siecią lokalną brama nie udostępnia.";
+            }
+            else if ((OllamaExposureProblem = await CheckOllamaExposureAsync(options).ConfigureAwait(false)) is { } exposed)
+            {
+                // Ollama widoczna w sieci = liczenie z pominięciem hasła i szyfrowania; brama nie udostępnia, dopóki to zostaje.
+                LanError = "Nie udostępniam: " + exposed;
+                OnActivity(exposed);
             }
             else
             {
@@ -877,6 +1001,64 @@ public sealed class GatewayServer : IAsyncDisposable
     private X509Certificate2 CertificateFor(GatewayOptions options)
         => options.Certificate ?? (_temporaryCertificate ??= GatewayCertificate.CreateTemporary(options.MachineName));
 
+    /// <summary>
+    /// Czy Ollama tego PC jest dostępna z sieci z pominięciem bramy (<see cref="GatewayOptions.OllamaExposureCheck"/>; domyślnie
+    /// <see cref="OllamaExposure.CheckAsync(string?, CancellationToken)"/>, a z podstawioną Ollamą — bez sprawdzania). Najwyżej 5 s.
+    /// </summary>
+    private static async Task<string?> CheckOllamaExposureAsync(GatewayOptions options)
+    {
+        var check = options.OllamaExposureCheck
+            ?? (options.UpstreamHandler is null ? token => OllamaExposure.CheckAsync(options.OllamaUrl, token) : null);
+        if (check is null)
+        {
+            return null;
+        }
+
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        try
+        {
+            return await check(limit.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return null; // sprawdzenie nie skończyło się w czasie — połączenia z tym samym komputerem nie trwają tak długo
+        }
+    }
+
+    /// <summary>
+    /// Limit połączeń na porcie dla innych komputerów (<see cref="GatewayOptions.MaxGuestConnections"/>), zanim zacznie się
+    /// szyfrowanie: nadmiarowe połączenie jest od razu zamykane. Licznik jest wspólny dla wszystkich adresów sieci lokalnej.
+    /// </summary>
+    private Func<ConnectionDelegate, ConnectionDelegate> LimitGuestConnections(int max) => next => async connection =>
+    {
+        if (max > 0 && Interlocked.Increment(ref _guestConnections) > max)
+        {
+            Interlocked.Decrement(ref _guestConnections);
+            await connection.Transport.Output.CompleteAsync().ConfigureAwait(false);
+            return;
+        }
+
+        try
+        {
+            await next(connection).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (max > 0)
+            {
+                Interlocked.Decrement(ref _guestConnections);
+            }
+        }
+    };
+
+    /// <summary>Port HTTPS dla innych komputerów: tylko HTTP/1.1, tylko TLS 1.2/1.3, limit połączeń przed szyfrowaniem.</summary>
+    private void ConfigureGuestListener(ListenOptions listen, GatewayOptions options, X509Certificate2 certificate)
+    {
+        listen.Protocols = HttpProtocols.Http1; // bez HTTP/2: jedno połączenie = jedno zapytanie naraz, więc limit połączeń działa
+        listen.Use(LimitGuestConnections(options.MaxGuestConnections));
+        listen.UseHttps(new HttpsConnectionAdapterOptions { ServerCertificate = certificate, SslProtocols = GatewayTrust.TlsProtocols });
+    }
+
     private async Task<WebApplication> LaunchAsync(GatewayOptions options, IReadOnlyList<LocalNetwork> networks, bool onLan)
     {
         var certificate = onLan ? CertificateFor(options) : null;
@@ -887,6 +1069,9 @@ public sealed class GatewayServer : IAsyncDisposable
         {
             kestrel.AddServerHeader = false;
             kestrel.Limits.MaxRequestBodySize = options.MaxRequestBytes;
+            // Bezczynne połączenie i wolne nagłówki nie trzymają miejsca długo (domyślnie 130 s i 30 s).
+            kestrel.Limits.KeepAliveTimeout = TimeSpan.FromSeconds(30);
+            kestrel.Limits.RequestHeadersTimeout = TimeSpan.FromSeconds(10);
 
             // Programy z tego PC: zwykłe HTTP, tylko 127.0.0.1, bez hasła (jak Ollama).
             kestrel.Listen(IPAddress.Loopback, options.Port);
@@ -899,13 +1084,13 @@ public sealed class GatewayServer : IAsyncDisposable
             if (options.LoopbackCountsAsLan)
             {
                 // Próba: port o jeden wyżej (--port 11445 → https://127.0.0.1:11446), przy porcie 0 — dowolny wolny.
-                kestrel.Listen(IPAddress.Loopback, options.Port == 0 ? 0 : options.Port + 1, listen => listen.UseHttps(certificate));
+                kestrel.Listen(IPAddress.Loopback, options.Port == 0 ? 0 : options.Port + 1, listen => ConfigureGuestListener(listen, options, certificate));
             }
             else
             {
                 foreach (var network in networks.DistinctBy(n => n.Address))
                 {
-                    kestrel.Listen(network.Address, options.Port, listen => listen.UseHttps(certificate));
+                    kestrel.Listen(network.Address, options.Port, listen => ConfigureGuestListener(listen, options, certificate));
                 }
             }
         });
@@ -1067,6 +1252,13 @@ public sealed class GatewayServer : IAsyncDisposable
         if (!Routes.TryGetValue(request.Method + " " + path, out var kind))
         {
             await WriteErrorAsync(context, 404, $"Brama LokalneAI nie przepuszcza {request.Method} {path}. Model pobiera i usuwa się w Ollamie na danym komputerze.").ConfigureAwait(false);
+            return;
+        }
+
+        // Pełna kolejka gości: odmowa, zanim brama przeczyta (do 16 MB) i rozbierze treść zapytania. Właściwe sprawdzenie — niżej.
+        if (viaLan && kind == RouteKind.Compute && Queue.WaitingFromOthers >= options.MaxWaitingFromOthers)
+        {
+            await WriteQueueFullAsync(context, options).ConfigureAwait(false);
             return;
         }
 
@@ -1275,23 +1467,29 @@ public sealed class GatewayServer : IAsyncDisposable
         var item = new QueueItem(origin, computer, remote.ToString(), program, model, DateTimeOffset.Now);
         if (origin == RequestOrigin.OtherComputer && Queue.WaitingFromOthers >= options.MaxWaitingFromOthers)
         {
-            await WriteErrorAsync(context, 503, $"Kolejka na {options.MachineName} jest pełna ({options.MaxWaitingFromOthers} zapytań z innych komputerów). Spróbuj za chwilę.").ConfigureAwait(false);
+            await WriteQueueFullAsync(context, options).ConfigureAwait(false);
             return;
         }
 
         if (toRemote)
         {
             _router.Enter(target);
+            bool forwardedOk;
             try
             {
                 using (Queue.TrackRemote(item, targetName))
                 {
-                    await ForwardAsync(context, http, target, targetName, remote: true, pathAndQuery, body, headers, aborted).ConfigureAwait(false);
+                    forwardedOk = await ForwardAsync(context, http, target, targetName, remote: true, pathAndQuery, body, headers, aborted).ConfigureAwait(false);
                 }
             }
             finally
             {
                 _router.Leave(target);
+            }
+
+            if (forwardedOk)
+            {
+                OnComputed(new ComputedRequest(program, targetName, Uri.TryCreate(target, UriKind.Absolute, out var computedOn) ? computedOn.Authority : target, DateTimeOffset.Now));
             }
 
             return;
@@ -1313,8 +1511,11 @@ public sealed class GatewayServer : IAsyncDisposable
             return;
         }
 
+        // Zapytanie innego komputera liczy się najwyżej GuestRequestTimeout (od wyjścia z kolejki) — potem przerwane jak „Odrzuć”.
+        var guestTimeout = origin == RequestOrigin.OtherComputer && options.GuestRequestTimeout > TimeSpan.Zero ? options.GuestRequestTimeout : (TimeSpan?)null;
         using (lease)
-        using (var linked = CancellationTokenSource.CreateLinkedTokenSource(aborted, item.Cancellation.Token))
+        using (var timeLimit = guestTimeout is { } limitTime ? new CancellationTokenSource(limitTime) : new CancellationTokenSource())
+        using (var linked = CancellationTokenSource.CreateLinkedTokenSource(aborted, item.Cancellation.Token, timeLimit.Token))
         {
             Interlocked.Exchange(ref _localLoadedTicks, 0); // po tym zapytaniu w pamięci karty może być inny model
             var clock = System.Diagnostics.Stopwatch.StartNew();
@@ -1325,9 +1526,27 @@ public sealed class GatewayServer : IAsyncDisposable
                 var (promptTokens, outputTokens) = tail.Read();
                 NoteSpeed(tail.ReadSpeed());
                 Tokens.Add(computer, fromThisPc ? null : remote.ToString(), fromThisPc, promptTokens, outputTokens, DateTimeOffset.Now);
+                if (fromThisPc)
+                {
+                    OnComputed(new ComputedRequest(program, options.MachineName, null, DateTimeOffset.Now));
+                }
             }
 
-            if (item.Rejected)
+            if (!ok && guestTimeout is { } spent && timeLimit.IsCancellationRequested && !item.Rejected && !aborted.IsCancellationRequested)
+            {
+                var minutes = spent.TotalMinutes >= 1 ? $"{spent.TotalMinutes:0} min" : $"{spent.TotalSeconds:0} s";
+                OnActivity($"{computer} · {program}: przerwane po {minutes} liczenia (limit czasu dla innych komputerów).");
+                if (!context.Response.HasStarted)
+                {
+                    await WriteErrorAsync(context, 503, $"Zapytanie liczyło się dłużej niż {minutes} — {options.MachineName} przerywa wtedy zapytania innych komputerów. "
+                        + "Skróć zadanie (krótsza odpowiedź, mniejszy kontekst) albo licz na swoim komputerze.").ConfigureAwait(false);
+                }
+                else
+                {
+                    context.Abort();
+                }
+            }
+            else if (item.Rejected)
             {
                 OnActivity($"{computer} · {program}: przerwane przez właściciela.");
                 if (!context.Response.HasStarted)
@@ -1378,6 +1597,9 @@ public sealed class GatewayServer : IAsyncDisposable
 
         return pick;
     }
+
+    private static Task WriteQueueFullAsync(HttpContext context, GatewayOptions options)
+        => WriteErrorAsync(context, 503, $"Kolejka na {options.MachineName} jest pełna ({options.MaxWaitingFromOthers} zapytań z innych komputerów). Spróbuj za chwilę.");
 
     private static Task WriteCloudModelAsync(HttpContext context, string model)
         => WriteErrorAsync(context, 403, $"Model {PeerInfo.Clean(model, 120)} liczy chmura Ollamy (ollama.com), a nie komputer w biurze. W LokalneAI jest wyłączony: "
@@ -1568,4 +1790,6 @@ public sealed class GatewayServer : IAsyncDisposable
     }
 
     private void OnActivity(string text) => Activity?.Invoke(this, text);
+
+    private void OnComputed(ComputedRequest request) => Computed?.Invoke(this, request);
 }

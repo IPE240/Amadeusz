@@ -24,7 +24,7 @@ Zespół (`core.assembly`) = elementy o wspólnym `assembly_guid` z IFC (`IfcRel
 | Pytanie o… | Plik |
 |---|---|
 | definicje i wartości (SoT) | handbook/glossary.md (indeks) + glossary/klasyfikacja, struktury, assembly_alcs, osie_uklady, podzial_obiektow |
-| co z tym zrobić w praktyce, kiedy ufać | handbook/interpretacja.md; handbook/intents/debug-classification.md |
+| co z tym zrobić w praktyce, kiedy ufać | handbook/interpretacja.md; `scores_json` i diagnostyka: według interpretacja.md (intent debug-classification nie jest pobierany) |
 | reguły cs1 (nazwa ≠ geometria, profil z pliku, mapowanie obcych programów) | src/features/cs1/README.md |
 | osie i poziomy (algorytm, kryteria oglądu) | src/features/axes_levels/README.md |
 | połacie, płaszczyzny | src/features/cs3/README.md |

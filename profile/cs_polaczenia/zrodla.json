@@ -7,12 +7,9 @@
       "pliki": [
         "handbook/glossary/polaczenia.md",
         "handbook/glossary/spoiny.md",
-        "handbook/intents/przeglad-shared-edges.md",
         "handbook/pitfalls/rfem_idea_sily.md",
-        "handbook/pitfalls/bolt_spoiny_polaczenia.md",
         "docs/how-to/IDEA_API.md",
         "docs/how-to/RFEM_DO_IDEA_SILY.md",
-        "docs/help/koszty_spawanie.md",
         "docs/wyklady/WYKLAD_SPOINY_ZRODLA_2026-10-17.md",
         "docs/wyklady/WYKLAD_SPOINY_Z_MODELU_ANALITYCZNEGO_2026-07-11.md",
         "docs/wyklady/WYKLAD_POLACZENIA_DOCZOLOWE_SZTYWNOSC_2026-10-31.md",
@@ -27,7 +24,6 @@
         "src/features/shared_edges/README.md",
         "src/features/spoiny/README.md",
         "src/features/idea_match/README.md",
-        "tools/spoiny/s0/README.md",
         "tools/spoiny/dwg_pomiar/README.md",
         "tools/ocena_konektora/README.md"
       ]

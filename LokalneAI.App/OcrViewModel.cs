@@ -6,6 +6,7 @@ using System.Text;
 using System.Windows.Input;
 using LokalneAI.Core.Storage;
 using LokalneAI.Harness.Ocr;
+using LokalneAI.Harness.Session;
 using Microsoft.Win32;
 
 namespace LokalneAI.App;
@@ -179,7 +180,7 @@ public sealed class OcrViewModel : ObservableObject
 
     /// <summary>
     /// Obrazek ze schowka (PNG): zapis do folderu i OCR z ustawieniami okna. Zwraca blok do wstawienia w pole rozmowy:
-    /// nagłówek z nazwą pliku i pewnością, potem rozpoznany tekst. Błąd OCR też wraca jako tekst (model go nie dostaje —
+    /// nagłówek z nazwą pliku i pewnością, rozpoznany tekst i wiersz końca bloku. Błąd OCR też wraca jako tekst (model go nie dostaje —
     /// użytkownik widzi w polu i usuwa).
     /// </summary>
     public async Task<string> RecognizePastedAsync(byte[] png, string folder)
@@ -197,13 +198,15 @@ public sealed class OcrViewModel : ObservableObject
         try
         {
             var result = await Task.Run(() => new OcrEngine(options).RecognizePng(png));
-            var header = "[obraz wklejony: " + Path.GetFileName(path) + " — OCR " + Math.Round(result.MeanConfidence * 100) + "%, " + result.Words + " słów"
-                + (result.RotationApplied != 0 ? ", obrót " + result.RotationApplied + "°" : "") + "]";
-            return header + "\n" + (result.Text.Length == 0 ? "(nie rozpoznano tekstu)" : result.Text) + "\n\n";
+            // Blok z wierszem końca: przy wysyłaniu sesja oddziela go od polecenia i daje modelowi jako dane, nie polecenie
+            // (adresy z obrazka nie są „od użytkownika” — TurnInput.FromText); znaczniki w samym tekście OCR są rozbrajane.
+            var description = Path.GetFileName(path) + " — OCR " + Math.Round(result.MeanConfidence * 100) + "%, " + result.Words + " słów"
+                + (result.RotationApplied != 0 ? ", obrót " + result.RotationApplied + "°" : "");
+            return TurnInput.PastedImageBlock(description, result.Text.Length == 0 ? "(nie rozpoznano tekstu)" : result.Text);
         }
         catch (Exception e) when (e is OcrException || e is IOException || e is InvalidOperationException || e is DllNotFoundException || e is System.Reflection.TargetInvocationException || e is TypeInitializationException)
         {
-            return "[obraz wklejony: " + Path.GetFileName(path) + " — OCR nie powiódł się: " + e.Message + "]\n";
+            return TurnInput.PastedImageBlock(Path.GetFileName(path) + " — OCR nie powiódł się: " + e.Message, "");
         }
     }
 

@@ -1,6 +1,6 @@
 # Gdzie są pliki Amadeusza: ustawienia, rozmowy, historia, błędy
 
-- program: `%LOCALAPPDATA%\Programs\LokalneAI\` (umiejętności w `profile\` obok programu);
+- program: `%ProgramFiles%\Amadeusz\` (tylko do odczytu; umiejętności w `profile\` obok programu, `MANIFEST.json` = sumy SHA-256);
 - ustawienia: `%APPDATA%\LokalneAI\ustawienia.json`;
 - liczniki tokenów bramy: `%APPDATA%\LokalneAI\tokeny.json`;
 - klucze API: `%APPDATA%\LokalneAI\klucze.json` (zaszyfrowane kontem Windows — nie ruszać);
@@ -10,6 +10,11 @@
 - błędy programu: `%LOCALAPPDATA%\LokalneAI\bledy.log`;
 - dane OCR: `%LOCALAPPDATA%\LokalneAI\tessdata`; kopie wiedzy z dysku: `%LOCALAPPDATA%\LokalneAI\wiedza_z_dysku\`.
 Hasła baz, FTP i SMB: Menedżer poświadczeń Windows (wpisy `Amadeusz:…`).
+
+# Własne umiejętności, notatki i źródła wiedzy: foldery użytkownika
+
+- własne umiejętności: `%LOCALAPPDATA%\LokalneAI\umiejetnosci\<nazwa>\`; własne notatki: `%LOCALAPPDATA%\LokalneAI\wiedza\<umiejętność>\` (pobrana wiedza w `zrodla`); zmienione źródła: `%APPDATA%\LokalneAI\zrodla\<umiejętność>.json`.
+Folder programu jest tylko do odczytu: w czasie pracy Amadeusz niczego w nim nie zapisuje.
 
 # ustawienia.json: pola (ollamaUrl, model, contextLength, computeOn, shareOnLan…)
 

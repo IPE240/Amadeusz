@@ -78,7 +78,7 @@ public partial class HarnessView
         text.Append("Dozwolone foldery: ").Append(string.Join("; ", roots.Select(Environment.ExpandEnvironmentVariables)))
             .Append("; folder bieżący: ").Append(work ?? "—").AppendLine(".");
         var machines = (settings.AgentsUseThisComputer ? new[] { "ten komputer" } : Array.Empty<string>())
-            .Concat(settings.AgentMachines.Where(m => m.Enabled).Select(m => string.IsNullOrWhiteSpace(m.Name) ? m.Address : m.Name!)).ToList();
+            .Concat(settings.AgentMachines.Where(m => m.Enabled && m.IsConfirmed).Select(m => string.IsNullOrWhiteSpace(m.Name) ? m.Address : m.Name!)).ToList();
         text.Append("Komputery zaznaczone w „Gdzie liczyć” (zapasowe dla głównego i dla podagentów): ").AppendLine(machines.Count == 0 ? "brak." : string.Join(", ", machines) + ".");
         if (!string.IsNullOrWhiteSpace(_context.LocalGpuText))
         {
@@ -102,12 +102,13 @@ public partial class HarnessView
             foreach (var box in boxes)
             {
                 var skill = (string)box.Tag;
-                var folder = Path.Combine(_context.ProfilesRoot, skill);
+                var folder = ProfilesFolder.FolderOf(skill);
                 var settings = CloudViewModel.SafeSettings(folder);
                 text.Append(box.IsChecked == true ? "✓ " : "- ").Append(skill)
                     .Append(box.Visibility == Visibility.Visible ? "" : " (niedostępna tutaj: brak poświadczenia)")
                     .Append(" — ").Append(Shorten(CloudViewModel.SafeDescription(folder) ?? "", 170))
-                    .Append(" [").Append(HarnessProfile.HasHostTools(folder) ? "polecenia" : "sama wiedza")
+                    .Append(" [").Append(ProfilesFolder.OriginText(skill)).Append(", ")
+                    .Append(HarnessProfile.HasHostTools(folder) && HasExecutor(skill, settings) ? "polecenia" : "sama wiedza")
                     .Append(settings?.Internet == true ? ", internet" : "")
                     .Append(", ").Append(DescribeCloud(settings)).AppendLine("]");
             }
@@ -131,7 +132,7 @@ public partial class HarnessView
             return ToolResult.Error("Nie ma umiejętności „" + name.Trim() + "”. Są: " + string.Join(", ", boxes.Select(b => (string)b.Tag)) + ".");
         }
 
-        var skillFolder = Path.Combine(_context.ProfilesRoot, match);
+        var skillFolder = ProfilesFolder.FolderOf(match);
         var skillSettings = CloudViewModel.SafeSettings(skillFolder);
         var details = new StringBuilder();
         details.Append("Umiejętność ").Append(match).Append(SelectedProfiles.Contains(match) ? " (zaznaczona)" : " (niezaznaczona)").AppendLine(":");

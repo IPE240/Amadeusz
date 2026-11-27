@@ -332,6 +332,22 @@ public sealed class OcrLiveTests : IDisposable
     }
 
     [Fact]
+    public void Pdfium_AktualnaKompilacjaJednaKopiaObokProgramu()
+    {
+        // pdfium.dll z Docnet.Core 2.6.0 to PDFium 110.0.5445 (przełom 2022/2023) — czyta niezaufane PDF-y, więc ma go zastępować
+        // jedna kopia z bblanchon.PDFium.Win32 obok programu (bez runtimes\win-*\native, z których .NET 10 wziąłby inny plik).
+        Assert.Equal(1, PdfTools.PageCount(MakePdf("wersja.pdf")));
+
+        // Folder załadowanego pdfium.dll to też ostatnia próba NativeLibraries (folder rozpakowania w Amadeusz.exe).
+        var folder = NativeLibraries.LoadedPdfiumFolder();
+        Assert.Equal(Path.GetFullPath(AppContext.BaseDirectory).TrimEnd('\\'), folder, ignoreCase: true);
+        var loaded = Path.Combine(folder, "pdfium.dll");
+        var version = System.Diagnostics.FileVersionInfo.GetVersionInfo(loaded);
+        Assert.True(version.FileMajorPart >= 160, "załadowany " + loaded + " " + version.FileVersion);
+        Assert.Single(Directory.GetFiles(AppContext.BaseDirectory, "pdfium.dll", SearchOption.AllDirectories)); // LICENCJE\PDFium.txt to licencja, nie kopia biblioteki
+    }
+
+    [Fact]
     public void Ocr_StronaPdfIObrazZWykryciemObrotu()
     {
         if (!Ready)

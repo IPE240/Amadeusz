@@ -31,4 +31,4 @@ IPE, HEA, HEB, HEM, HL, HE (masa), UPN, UPE, L, LU, LZG (gięty, parametryczny),
 | skróty profili, WT, separatory | handbook/profile_naming.md; kolumny katalogu: handbook/catalog_columns.md |
 | web-ifc a IfcOpenShell | handbook/web-ifc.md; docs/plans/IFCOPENSHELL_USAGE_GUIDE.md |
 | oś pręta, kontur blachy, blachownice z blach, kraty | src/features/pret, blacha, pret_wirtualny, krata (README) |
-| spis IFC z BUDOWY, poziomy skrótu L0–L3 | tools/ifc_spis/README.md, WYKLAD_PREANALIZA_IFC_SPIS_BUDOWY |
+| spis IFC z BUDOWY, poziomy skrótu L0–L3 | nie jest w pobranych źródłach (tools/ifc_spis/README.md i wykład PREANALIZA_IFC_SPIS_BUDOWY zostają w repozytorium CS); mów tylko to, co jest w ifc_w_cs.md |

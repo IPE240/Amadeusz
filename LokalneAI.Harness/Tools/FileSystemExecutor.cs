@@ -134,7 +134,17 @@ namespace LokalneAI.Harness.Tools
 
                     if (!isExecutable)
                     {
-                        return ConfirmationDecision.NotNeeded; // dokument w dozwolonym folderze otwiera się domyślnym programem
+                        // Bez pytania tylko folder i zwykły dokument z listy SafetyRules (pdf, docx, dwg…); każdy inny rodzaj pliku
+                        // (.chm, .html, .docm, .rdp…) — pytanie z pełną nazwą i prawdziwym rozszerzeniem.
+                        var extension = SafetyRules.ExtensionOf(SafetyRules.LaunchName(target, out _));
+                        if (Directory.Exists(target) || SafetyRules.OpensWithoutAsking(extension))
+                        {
+                            return ConfirmationDecision.NotNeeded;
+                        }
+
+                        return ConfirmationDecision.Ask("Otworzyć plik domyślnym programem?\n\n" + target + "\n\nRodzaj pliku: "
+                            + (extension.Length == 0 ? "bez rozszerzenia" : extension)
+                            + " — nie ma go na liście zwykłych dokumentów; może zawierać makra albo uruchomić kod.", dangerous: true);
                     }
 
                     var arguments = call.GetString("argumenty");
@@ -272,6 +282,20 @@ namespace LokalneAI.Harness.Tools
             }
 
             var name = Environment.ExpandEnvironmentVariables(program.Trim().Trim('"'));
+            if (SafetyRules.IsDevicePath(name))
+            {
+                problem = DevicePathProblem;
+                return null;
+            }
+
+            // To, co naprawdę uruchomi Windows: „x.pif.” to x.pif, „a.txt:b” to ukryty strumień — takich nazw nie przyjmujemy.
+            SafetyRules.LaunchName(name, out var nameProblem);
+            if (nameProblem != null)
+            {
+                problem = "BŁĄD: " + nameProblem + ".";
+                return null;
+            }
+
             var hasPath = name.IndexOfAny(new[] { '\\', '/' }) >= 0 || name.Contains(":");
             var inWorkingFolder = !hasPath && File.Exists(Path.Combine(WorkingFolderOrRoot, name));
             if (!hasPath && !inWorkingFolder)
@@ -279,7 +303,7 @@ namespace LokalneAI.Harness.Tools
                 return name; // program z PATH albo zarejestrowany w Windows (notepad, excel, explorer)
             }
 
-            var full = Path.GetFullPath(hasPath && Path.IsPathRooted(name) ? name : Path.Combine(WorkingFolderOrRoot, name));
+            var full = FolderAccess.FullPath(hasPath && Path.IsPathRooted(name) ? name : Path.Combine(WorkingFolderOrRoot, name));
             isExecutable = ExecutableExtensions.Contains(Path.GetExtension(full));
             var inside = PowerShellPolicy.IsInside(full, PowerShellPolicy.NormalizeRoots(_options.AllowedRoots));
             var inPrograms = PowerShellPolicy.IsInside(full, PowerShellPolicy.NormalizeRoots(_options.ProgramRoots));
@@ -337,7 +361,13 @@ namespace LokalneAI.Harness.Tools
                         return ToolResult.Error("BŁĄD: nie ma folderu " + path);
                     }
 
-                    var pattern = string.IsNullOrWhiteSpace(call.GetString("wzorzec")) ? "*" : call.GetString("wzorzec");
+                    var pattern = string.IsNullOrWhiteSpace(call.GetString("wzorzec")) ? "*" : call.GetString("wzorzec").Trim();
+                    var patternProblem = PatternProblem(pattern);
+                    if (patternProblem != null)
+                    {
+                        return ToolResult.Error(patternProblem);
+                    }
+
                     var folders = Directory.GetDirectories(path, pattern).Select(d => "[folder] " + Path.GetFileName(d));
                     var files = Directory.GetFiles(path, pattern).Select(f => Path.GetFileName(f) + "  (" + (new FileInfo(f).Length / 1024) + " kB)");
                     var all = folders.Concat(files).ToList();
@@ -469,6 +499,20 @@ namespace LokalneAI.Harness.Tools
             }
         }
 
+        private const string DevicePathProblem = "BŁĄD: ścieżki urządzeń (\\\\?\\ i \\\\.\\) nie są obsługiwane — podaj zwykłą ścieżkę (C:\\folder\\plik albo \\\\serwer\\udział\\plik).";
+
+        /// <summary>
+        /// Wzorzec nazw (<c>wzorzec</c> w <c>pokaz_zawartosc</c> i <c>szukaj_plikow</c>) to same nazwy z gwiazdkami: z „\”, „/”, „:” albo
+        /// „..” wyszedłby poza wskazany folder (<c>..\..\Users\*</c>). Zwraca opis błędu albo null.
+        /// </summary>
+        internal static string PatternProblem(string pattern)
+        {
+            var text = pattern ?? "";
+            return text.IndexOfAny(new[] { '\\', '/', ':' }) >= 0 || text.Contains("..")
+                ? "BŁĄD: wzorzec „" + Text.Shorten(text, 60) + "” może zawierać tylko nazwę z gwiazdkami (np. *.pdf, *raport*) — bez „\\”, „/”, „:” i „..”. Folder podaj w polu sciezka."
+                : null;
+        }
+
         /// <summary>Ścieżka bezwzględna w dozwolonym folderze; inaczej opis problemu.</summary>
         internal string Resolve(string path, out string problem)
         {
@@ -480,9 +524,15 @@ namespace LokalneAI.Harness.Tools
             }
 
             path = Environment.ExpandEnvironmentVariables(path.Trim().Trim('"'));
-            var full = Path.IsPathRooted(path)
-                ? Path.GetFullPath(path)
-                : Path.GetFullPath(Path.Combine(_options.WorkingFolder ?? Environment.CurrentDirectory, path));
+            if (SafetyRules.IsDevicePath(path))
+            {
+                problem = DevicePathProblem;
+                return null;
+            }
+
+            // Ścieżka do innego komputera (\\serwer\udział) jest porównywana po samym napisie: nic nie dotyka dysku, zanim użytkownik
+            // zgodzi się na folder — inaczej Windows wysłałby wskazanemu serwerowi skrót hasła użytkownika (FolderAccess.FullPath).
+            var full = FolderAccess.FullPath(Path.IsPathRooted(path) ? path : Path.Combine(_options.WorkingFolder ?? Environment.CurrentDirectory, path));
             var allowed = _options.AllowedRoots
                 .Where(r => !string.IsNullOrWhiteSpace(r))
                 .Select(r => Path.GetFullPath(Environment.ExpandEnvironmentVariables(r)).TrimEnd('\\', '/') + Path.DirectorySeparatorChar)
@@ -530,7 +580,7 @@ namespace LokalneAI.Harness.Tools
             var utf16 = head.Length >= 2 && (head[0] == 0xFF && head[1] == 0xFE || head[0] == 0xFE && head[1] == 0xFF);
             if (Array.IndexOf(head, (byte)0) >= 0 && !utf16)
             {
-                return ToolResult.Ok("OK " + path + " to plik binarny (" + (info.Length / 1024) + " kB) — nie da się go przeczytać jako tekstu. Można go otworzyć poleceniem uruchom.");
+                return ToolResult.Ok("OK " + path + " to plik binarny (" + (info.Length / 1024) + " kB) — nie da się go przeczytać jako tekstu.");
             }
 
             var from = Math.Max(1, (int)(call.GetNumber("od_linii") ?? 1));
@@ -676,6 +726,12 @@ namespace LokalneAI.Harness.Tools
             }
 
             var pattern = (call.GetString("wzorzec") ?? "").Trim();
+            var patternProblem = PatternProblem(pattern);
+            if (patternProblem != null)
+            {
+                return ToolResult.Error(patternProblem);
+            }
+
             if (pattern.Length == 0)
             {
                 pattern = "*";

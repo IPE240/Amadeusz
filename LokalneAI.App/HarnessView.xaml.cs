@@ -126,7 +126,7 @@ public partial class HarnessView : UserControl
         ContextBox.SelectedItem = ContextBox.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == settings.CodeContextLength.ToString(CultureInfo.InvariantCulture))
                                   ?? ContextBox.Items[0];
         ProfilesPanel.Children.Clear();
-        foreach (var name in ProfilesFolder.List(_context.ProfilesRoot))
+        foreach (var name in ProfilesFolder.List())
         {
             var box = new CheckBox
             {
@@ -135,7 +135,7 @@ public partial class HarnessView : UserControl
                 Margin = new Thickness(0, 4, 0, 4),
                 VerticalAlignment = VerticalAlignment.Center,
                 IsChecked = chosen.Contains(name),
-                ToolTip = CloudViewModel.SafeDescription(Path.Combine(_context.ProfilesRoot, name)),
+                ToolTip = (ProfilesFolder.IsOwn(name) ? "Własna umiejętność. " : "") + CloudViewModel.SafeDescription(ProfilesFolder.FolderOf(name)),
             };
             box.Checked += Profile_Changed;
             box.Unchecked += Profile_Changed;
@@ -154,7 +154,7 @@ public partial class HarnessView : UserControl
         _loading = false;
         if (ProfilesPanel.Children.Count == 0)
         {
-            HintText.Text = "Nie znalazłem folderu z umiejętnościami (profile\\<nazwa>\\profil.json) obok programu ani wyżej.";
+            HintText.Text = "Nie znalazłem umiejętności: brak folderu " + ProfilesFolder.Find() + " (profile\\<nazwa>\\profil.json obok programu). Zainstaluj Amadeusza od nowa.";
         }
 
         LoadGroups();
@@ -337,8 +337,41 @@ public partial class HarnessView : UserControl
                 .Where(m => m.Role is "user" or "assistant")
                 .Select(m => new CodeConversationMessage { Role = m.Role, Content = m.Content })
                 .ToList();
+            // Zasada chmury idzie z historią: wyniki umiejętności (np. cde) zostają w rozmowie po ich odznaczeniu i zmianie modelu.
+            _current.HistoryCloudProviders = session.HistoryCloudProviders?.ToList();
         }
     }
+
+    /// <summary>Zasada chmury otwartej rozmowy (<see cref="HistoryCloudRule"/>): z bieżącej sesji albo z pliku; null = bez ograniczeń.</summary>
+    private IReadOnlyList<string>? ConversationCloudRule => Panel.Session is { } session ? session.HistoryCloudProviders : _current.HistoryCloudProviders;
+
+    /// <summary>Czy rozmowa ma już historię dla modelu (dane, których dotyczy zasada chmury).</summary>
+    private bool HasModelHistory => _current.History.Count > 0 || (Panel.Session?.History.Count ?? 0) > 0;
+
+    /// <summary>
+    /// Zasada chmury z samych nazw umiejętności (rozmowa zapisana przed tą zmianą: wiadomo tylko, z jakimi umiejętnościami była ostatnio):
+    /// część wspólna ich pól „chmura”, przy umiejętności amadeusz — także dostawcy dopuszczeni do danych Amadeusza. Bez nazw — tylko lokalne.
+    /// </summary>
+    private static List<string> CloudRuleOfSkills(IEnumerable<string> names)
+    {
+        IReadOnlyList<string>? rule = null;
+        var any = false;
+        foreach (var name in names)
+        {
+            any = true;
+            rule = HistoryCloudRule.Restrict(rule, (CloudViewModel.SafeSettings(ProfilesFolder.FolderOf(name)) ?? new ProfileSettings()).CloudProviders);
+            if (IsAmadeuszProfile(name))
+            {
+                rule = HistoryCloudRule.Restrict(rule, HistoryCloudRule.PrivateDataProviders);
+            }
+        }
+
+        return any && rule is not null ? rule.ToList() : [];
+    }
+
+    /// <summary>Zdanie do rozmowy, gdy wybrany model w chmurze nie może dostać jej historii; null = może.</summary>
+    private string? HistoryRefusal()
+        => _context.Cloud is { } cloud && HasModelHistory ? HistoryCloudRule.Refusal(ConversationCloudRule, cloud.Id, _context.ModelLabel) : null;
 
     /// <summary>
     /// Zapisuje otwartą rozmowę w <c>&lt;folder grupy&gt;\.amadeusz\</c>. Pusta rozmowa nie powstaje. Na górę listy idzie tylko
@@ -430,6 +463,12 @@ public partial class HarnessView : UserControl
             SidebarHint.Text = "Nie mogę odczytać rozmowy „" + node.DisplayTitle + "” (plik usunięty albo uszkodzony).";
             ReloadGroup(node.Group);
             return;
+        }
+
+        if (conversation.HistoryCloudProviders is null && conversation.History.Count > 0)
+        {
+            // Plik sprzed zasady chmury rozmowy: zasada z umiejętności, z którymi rozmowa była ostatnio (wcześniejszych nie znamy).
+            conversation.HistoryCloudProviders = CloudRuleOfSkills(conversation.Profiles);
         }
 
         _current = conversation;
@@ -816,11 +855,14 @@ public partial class HarnessView : UserControl
         ModelText.Text += " · " + InternetText();
         RefreshCloudText();
 
-        // Inny model w trakcie rozmowy: następne polecenie pójdzie do nowego, z całą dotychczasową rozmową.
+        // Inny model w trakcie rozmowy: następne polecenie pójdzie do nowego, z całą dotychczasową rozmową — o ile zasada chmury
+        // rozmowy na niego pozwala (inaczej sesja odmówi; tu widać to od razu).
         if (Panel.Session is not null && !Panel.IsBusy && _sessionModelKey != ModelKey())
         {
             RebuildSession();
-            Panel.AddInfo("Od teraz model: " + _context.ModelLabel + (_context.Cloud is null ? ", kontekst " + _context.ContextLength : "") + " (rozmowa trwa dalej).");
+            var refusal = HistoryRefusal();
+            Panel.AddInfo("Od teraz model: " + _context.ModelLabel + (_context.Cloud is null ? ", kontekst " + _context.ContextLength : "")
+                + (refusal is null ? " (rozmowa trwa dalej)." : ". " + refusal));
         }
     }
 
@@ -828,7 +870,7 @@ public partial class HarnessView : UserControl
 
     /// <summary>Ustawienia zaznaczonych profili (bez wiedzy) — do opisów przed sesją.</summary>
     private List<ProfileSettings> SelectedSettings
-        => EffectiveProfiles.Select(n => CloudViewModel.SafeSettings(Path.Combine(_context.ProfilesRoot, n)) ?? new ProfileSettings()).ToList();
+        => EffectiveProfiles.Select(n => CloudViewModel.SafeSettings(ProfilesFolder.FolderOf(n)) ?? new ProfileSettings()).ToList();
 
     /// <summary>„internet: tak” albo dlaczego nie (przełącznik w oknie, pole „internet” w profil.json — wszystkie zaznaczone profile).</summary>
     private string InternetText()
@@ -839,7 +881,7 @@ public partial class HarnessView : UserControl
         }
 
         var names = EffectiveProfiles;
-        var blocked = names.Where(n => CloudViewModel.SafeSettings(Path.Combine(_context.ProfilesRoot, n))?.Internet != true).ToList();
+        var blocked = names.Where(n => CloudViewModel.SafeSettings(ProfilesFolder.FolderOf(n))?.Internet != true).ToList();
         // Przełącznik jest nadrzędny (2026-11-19): włączony = internet działa. Umiejętność bez zgody („internet” w profil.json) przy wyborze
         // wyłącza przełącznik; gdy użytkownik włączył go z powrotem, nagłówek pokazuje, że to świadomy wyjątek.
         return names.Count == 0 ? "internet: —"
@@ -861,8 +903,16 @@ public partial class HarnessView : UserControl
         }
 
         CloudBar.Visibility = Visibility.Visible;
-        var refusing = names.Where(n => !(CloudViewModel.SafeSettings(Path.Combine(_context.ProfilesRoot, n)) ?? new ProfileSettings()).AllowsCloud(cloud.Id)).ToList();
-        if (refusing.Count == 0)
+        var refusing = names.Where(n => !(CloudViewModel.SafeSettings(ProfilesFolder.FolderOf(n)) ?? new ProfileSettings()).AllowsCloud(cloud.Id)).ToList();
+        var historyRefusal = HistoryRefusal();
+        if (refusing.Count == 0 && historyRefusal is not null)
+        {
+            // Bieżące umiejętności pozwalają, ale w historii są wyniki takich, które nie pozwalały (np. cde przed odznaczeniem).
+            CloudBar.BorderBrush = (Brush)FindResource("BadBrush");
+            CloudText.Foreground = (Brush)FindResource("BadBrush");
+            CloudText.Text = historyRefusal;
+        }
+        else if (refusing.Count == 0)
         {
             CloudBar.BorderBrush = _context.ModelBrush ?? (Brush)FindResource("LineBrush");
             CloudText.Foreground = (Brush)FindResource("TextBrush");
@@ -871,12 +921,15 @@ public partial class HarnessView : UserControl
         }
         else
         {
-            var settings = CloudViewModel.SafeSettings(Path.Combine(_context.ProfilesRoot, refusing[0])) ?? new ProfileSettings();
+            var settings = CloudViewModel.SafeSettings(ProfilesFolder.FolderOf(refusing[0])) ?? new ProfileSettings();
             CloudBar.BorderBrush = (Brush)FindResource("BadBrush");
             CloudText.Foreground = (Brush)FindResource("BadBrush");
             CloudText.Text = "Umiejętność " + refusing[0] + ": " + CloudProvider.DescribeAllowed(settings.CloudProviders)
                 + ". Model " + _context.ModelLabel + " (" + cloud.Name + ") tu nie zadziała — wybierz inny model na górze okna"
-                + (names.Count > 1 ? " albo odznacz umiejętność " + string.Join(", ", refusing) + "." : ".");
+                + (historyRefusal is not null
+                    // Odznaczenie nie pomoże: wyniki tej umiejętności są już w historii rozmowy (zasada chmury rozmowy).
+                    ? " albo zacznij nową rozmowę („Nowa rozmowa”) bez " + (refusing.Count > 1 ? "tych umiejętności." : "tej umiejętności.")
+                    : names.Count > 1 ? " albo odznacz umiejętność " + string.Join(", ", refusing) + "." : ".");
         }
     }
 
@@ -996,20 +1049,64 @@ public partial class HarnessView : UserControl
         _sessionModelKey = ModelKey();
         var history = _current.History.Select(m => new LlmMessage(m.Role, m.Content)).ToList();
         // Tokeny samych zasad i narzędzi (jedno krótkie zapytanie na sesję) — tylko gdy liczniki są widoczne.
-        return BuildSession(parts, profile, _llm, history, _context.Settings.ShowTokens, CreateSubAgentHost(names), canSwitchSkills: true);
+        return BuildSession(parts, profile, _llm, history, _context.Settings.ShowTokens, CreateSubAgentHost(names), canSwitchSkills: true,
+            historyCloud: _current.HistoryCloudProviders);
     }
 
     /// <summary>Profile umiejętności z dysku, z wiedzą z dysku (Źródła wiedzy) — do sesji głównej i sesji podagentów.</summary>
     private List<HarnessProfile> LoadParts(IReadOnlyList<string> names)
     {
-        var parts = names.Select(n => HarnessProfile.Load(Path.Combine(_context.ProfilesRoot, n))).ToList();
-        for (var i = 0; i < parts.Count; i++)
+        var parts = new List<HarnessProfile>();
+        foreach (var name in names)
         {
-            LoadDiskKnowledge(names[i], parts[i]);
+            if (ProfilesFolder.IsBlocked(name))
+            {
+                throw new InvalidOperationException("Umiejętność " + name + " jest wyłączona: w jej folderze albo wiedzy są pliki gita (Ustawienia → Umiejętności). Odznacz ją albo usuń te pliki.");
+            }
+
+            // Wiedza użytkownika do umiejętności (%LOCALAPPDATA%\LokalneAI\wiedza\<nazwa>): pobrana z repozytoriów i własne notatki.
+            var part = HarnessProfile.Load(ProfilesFolder.FolderOf(name), [ProfilesFolder.Locations.KnowledgeFolder(name)]);
+            LoadDiskKnowledge(name, part);
+            if (part.Tools.Any(t => !t.IsBuiltIn) && !HasExecutor(name, part.Settings))
+            {
+                // Polecenia umiejętności, której program nie zna (każda własna i każda z instalatora bez wbudowanego wykonawcy),
+                // nie trafiają do modelu ani do żadnego wykonawcy — zwłaszcza nie do mostu Tekli. Zostaje wiedza i zasady.
+                part = part.WithoutHostTools();
+                if (_withoutTools.Add(name))
+                {
+                    Panel.AddInfo(NoExecutorText(name));
+                }
+            }
+
+            parts.Add(part);
         }
 
         return parts;
     }
+
+    /// <summary>Umiejętności, o których już powiedziano w rozmowie, że działają jako sama wiedza.</summary>
+    private readonly HashSet<string> _withoutTools = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Jedyna umiejętność, której polecenia idą do mostu TeklaBridge albo symulatora.</summary>
+    private const string TeklaSkill = "tekla";
+
+    private static string NoExecutorText(string skill)
+        => "Program nie obsługuje poleceń umiejętności " + skill + " — działa jako sama wiedza"
+            + (ProfilesFolder.IsOwn(skill) ? " (własne umiejętności nie wykonują poleceń)." : ".");
+
+    /// <summary>
+    /// Czy program ma wykonawcę poleceń tej umiejętności. Tylko umiejętności z instalatora, rozpoznawane po nazwie folderu
+    /// (nie po polu „nazwa” w profil.json): tablica, pliki, komputer, office, ocr, czytanie, rfem, amadeusz, tekla i te z bazą
+    /// (<c>narzedzia_sql</c>). Własna umiejętność nie dostaje żadnego wykonawcy — ani mostu Tekli, ani bazy.
+    /// </summary>
+    private static bool HasExecutor(string skill, ProfileSettings? settings)
+        => !ProfilesFolder.IsOwn(skill)
+            && (skill == WhiteboardView.SkillName || settings?.SqlTools.Count > 0 || IsFilesProfile(skill) || IsOfficeProfile(skill) || IsOcrProfile(skill)
+                || IsRfemProfile(skill) || IsAmadeuszProfile(skill) || skill == TeklaSkill);
+
+    /// <summary>Nazwa umiejętności części sesji = nazwa jej folderu (pole „nazwa” w profil.json mogłoby udawać inną).</summary>
+    private static string SkillOf(HarnessProfile part)
+        => string.IsNullOrEmpty(part.Folder) ? part.Name : Path.GetFileName(Path.TrimEndingDirectorySeparator(part.Folder));
 
     /// <summary>
     /// Gospodarz podagentów z komputerów zaznaczonych w Ustawieniach → Gdzie liczyć: null, gdy nie ma żadnego komputera
@@ -1025,8 +1122,14 @@ public partial class HarnessView : UserControl
         }
 
         var available = AvailableSkills;
-        var skills = ProfilesPanel.Children.OfType<CheckBox>().Select(c => (string)c.Tag).Where(available.Contains)
-            .Select(n => new SubAgentSkill(n, CloudViewModel.SafeDescription(Path.Combine(_context.ProfilesRoot, n)) ?? ""))
+        var visible = ProfilesPanel.Children.OfType<CheckBox>().Select(c => (string)c.Tag).Where(available.Contains).ToList();
+        var skillSettings = visible.ToDictionary(n => n, n => CloudViewModel.SafeSettings(ProfilesFolder.FolderOf(n)), StringComparer.OrdinalIgnoreCase);
+        var mainCloud = _context.Cloud;
+        // Umiejętności niezaznaczone podagent nadal może dostać (decyzja z 2026-11-27), ale przy modelu głównym w chmurze tylko te,
+        // których pole „chmura” dopuszcza tego dostawcę — wynik podagenta wraca do modelu głównego (zasada 11).
+        var skills = visible
+            .Where(n => mainCloud is null || skillSettings[n]?.AllowsCloud(mainCloud.Id) == true)
+            .Select(n => new SubAgentSkill(n, CloudViewModel.SafeDescription(ProfilesFolder.FolderOf(n)) ?? ""))
             .ToList();
         var preferred = new List<string>();
         if (_context.Cloud is null && !string.IsNullOrWhiteSpace(_context.Model) && _context.Model != AppSettings.DefaultModelAlias)
@@ -1044,7 +1147,7 @@ public partial class HarnessView : UserControl
         var host = new SubAgentHost(new SubAgentHostOptions
         {
             // Tylko zaznaczone na liście „Gdzie liczyć”; kontrola bez klikania nie sięga do komputerów z ustawień użytkownika.
-            Machines = AutoConfirm ? [] : settings.AgentMachines.Where(m => m.Enabled).ToList(),
+            Machines = AutoConfirm ? [] : settings.AgentMachines.Where(m => m.Enabled && m.IsConfirmed).ToList(),
             UseThisComputer = AutoConfirm || settings.AgentsUseThisComputer,
             LocalGatewayUrl = _context.OllamaUrl,
             LocalOllamaUrl = _context.LocalOllamaUrl,
@@ -1052,6 +1155,10 @@ public partial class HarnessView : UserControl
             LocalGpuText = _context.LocalGpuText,
             Skills = skills,
             DefaultSkills = mainSkills.Where(available.Contains).ToList(),
+            RuleOnlySkills = visible.Where(IsRuleOnly).ToList(),
+            MainCloudProvider = mainCloud?.Id,
+            MainCloudName = mainCloud?.Name,
+            SkillSettings = skillSettings,
             ContextLength = _context.ContextLength,
             Temperature = _context.Temperature,
             PreferredModels = preferred.Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
@@ -1103,10 +1210,14 @@ public partial class HarnessView : UserControl
     /// notatki o sytuacji, internet gdy wolno. Dla sesji głównej z historią i gospodarzem podagentów; dla podagenta bez nich.
     /// </summary>
     private HarnessSession BuildSession(List<HarnessProfile> parts, HarnessProfile profile, ILlmClient llm, IList<LlmMessage>? history, bool measureSystemPrompt,
-        ISubAgentHost? subAgents, IToolExecutor? board = null, HarnessPanel? confirmPanel = null, bool canSwitchSkills = false)
+        ISubAgentHost? subAgents, IToolExecutor? board = null, HarnessPanel? confirmPanel = null, bool canSwitchSkills = false, IList<string>? historyCloud = null)
     {
         var options = new SessionOptions
         {
+            // Zasada chmury historii (umiejętności, które w rozmowie działały): sesja odmówi modelu w chmurze spoza niej.
+            HistoryCloudProviders = historyCloud,
+            // Umiejętność amadeusz czyta ustawienia i dzienniki programu — po niej historia tylko dla modeli lokalnych i Claude.
+            ReadsPrivateData = parts.Any(p => IsAmadeuszProfile(SkillOf(p))),
             // Zgody pyta panel, w którym trwa rozmowa (Code albo tablica), według uprawnień z zakładki Code.
             ConfirmMutation = confirmPanel is null ? ConfirmAsync : (call, ct) => ConfirmIn(confirmPanel, call, ct),
             History = history,
@@ -1149,14 +1260,25 @@ public partial class HarnessView : UserControl
 
         foreach (var part in parts)
         {
+            var skill = SkillOf(part);
             var hostTools = part.Tools.Where(t => !t.IsBuiltIn).Select(t => t.Name).ToList();
             if (hostTools.Count == 0)
             {
+                if (HarnessProfile.HasHostTools(part.Folder))
+                {
+                    // Polecenia zdjęte w LoadParts (umiejętność bez wykonawcy) — model ma wiedzieć, że opisane w zasadach polecenia nie istnieją.
+                    notes.Add(NoExecutorText(skill) + " Nie wywołuj poleceń opisanych w jej zasadach.");
+                }
+
                 continue; // profil samej wiedzy (np. mkk) — nie ma czego wykonywać
             }
 
             IToolExecutor executor;
-            if (part.Name == WhiteboardView.SkillName && board is not null)
+            if (!HasExecutor(skill, part.Settings))
+            {
+                continue; // nie powinno się zdarzyć (LoadParts zdejmuje takie polecenia); bez trasy model dostaje „nieobsługiwane”
+            }
+            else if (skill == WhiteboardView.SkillName && board is not null)
             {
                 executor = board; // rysuj, wyczysc_rysunki — warstwa Amadeusza na tablicy
             }
@@ -1164,7 +1286,7 @@ public partial class HarnessView : UserControl
             {
                 // Połączenie z Ustawień → Menedżer poświadczeń (wpis PostgreSQL o nazwie z pola „poswiadczenie” profilu).
                 // Kontrola bez klikania może podać plik połączenia.
-                var credentialName = CredentialName(part.Name, part.Settings);
+                var credentialName = CredentialName(skill, part.Settings);
                 var access = _context.GetPostgres?.Invoke(credentialName);
                 var connection = !string.IsNullOrWhiteSpace(_testConnectionFile) ? ConnectionFromJson(_testConnectionFile) : access?.ConnectionString;
                 if (connection is null)
@@ -1180,7 +1302,7 @@ public partial class HarnessView : UserControl
 
                 executor = new PostgresReadOnlyExecutor(new PostgresReadOnlyOptions { ConnectionString = connection });
                 options.Variables["ja"] = person.Trim();
-                if (part.Name == "cde" && !Guid.TryParse(person.Trim(), out _))
+                if (skill == "cde" && !Guid.TryParse(person.Trim(), out _))
                 {
                     // W CDE person_id to UUID z bazy; login („jan.kowalski”) da błąd bazy „invalid input syntax for type uuid”.
                     Panel.AddInfo("Uwaga: person_id przy bazie „" + credentialName + "” to „" + person.Trim() + "”, a w CDE identyfikator osoby ma postać "
@@ -1188,7 +1310,7 @@ public partial class HarnessView : UserControl
                 }
                 notes.Add("Pytający ma w bazie identyfikator osoby {{ja}} — w SQL wpisuj dosłownie '{{ja}}', program podstawi wartość.");
             }
-            else if (IsFilesProfile(part.Name))
+            else if (IsFilesProfile(skill))
             {
                 if (files is null)
                 {
@@ -1200,7 +1322,7 @@ public partial class HarnessView : UserControl
 
                 executor = files;
             }
-            else if (IsOfficeProfile(part.Name))
+            else if (IsOfficeProfile(skill))
             {
                 // Te same dozwolone foldery co „pliki” i „komputer” (pole nad rozmową); dokumenty Office przez COM zainstalowanego Microsoft 365.
                 var (roots, work) = FileRoots();
@@ -1210,7 +1332,7 @@ public partial class HarnessView : UserControl
                         ? " Folder bieżący na start (folder tej rozmowy): " + work + ". Dozwolone foldery: " + string.Join("; ", roots.Select(Environment.ExpandEnvironmentVariables)) + "."
                         : ""));
             }
-            else if (IsOcrProfile(part.Name))
+            else if (IsOcrProfile(skill))
             {
                 executor = OcrFor();
                 var (roots, work) = FileRoots();
@@ -1219,7 +1341,7 @@ public partial class HarnessView : UserControl
                         ? " Folder bieżący na start (folder tej rozmowy): " + work + ". Dozwolone foldery: " + string.Join("; ", roots.Select(Environment.ExpandEnvironmentVariables)) + "."
                         : ""));
             }
-            else if (IsRfemProfile(part.Name))
+            else if (IsRfemProfile(skill))
             {
                 // Modele RFEM 5 (.rf5) czytane z pliku bez programu Dlubal, tylko do odczytu, w tych samych folderach co pliki.
                 var (roots, work) = FileRoots();
@@ -1231,14 +1353,19 @@ public partial class HarnessView : UserControl
                         ? " Folder bieżący na start (folder tej rozmowy): " + work + ". Dozwolone foldery: " + string.Join("; ", roots.Select(Environment.ExpandEnvironmentVariables)) + "."
                         : ""));
             }
-            else if (IsAmadeuszProfile(part.Name))
+            else if (IsAmadeuszProfile(skill))
             {
                 // Amadeusz o sobie: stan, ustawienia, umiejętności, dzienniki (odczyt); przełączanie umiejętności tylko w rozmowie zakładki Code.
                 // Musi być przed mostem Tekli — inaczej jego polecenia trafiłyby do folderu wymiany.
                 executor = new SelfExecutor(this, canSwitchSkills);
             }
+            else if (skill != TeklaSkill)
+            {
+                continue; // tablica bez tablicy (umiejętność whiteboard poza zakładką Whiteboard) — bez wykonawcy
+            }
             else if (BridgeRadio.IsChecked == true)
             {
+                // Most Tekli wykonuje skrypty C# z szablonów — tylko umiejętność „tekla” z instalatora (szablony z jej folderu szablony\).
                 executor = new TeklaBridgeExecutor(new TeklaBridgeOptions { ExchangeFolder = ExchangeBox.Text.Trim(), ProfileFolder = part.Folder });
             }
             else
@@ -1249,8 +1376,9 @@ public partial class HarnessView : UserControl
 
             foreach (var tool in hostTools)
             {
+                // Ta sama nazwa polecenia w dwóch umiejętnościach: definicję daje pierwsza (HarnessProfile.Combine) i wykonawcę też pierwsza.
                 // Polecenia PDF umiejętności „office” (pdf_czytaj, pdf_polacz…) wykonuje wykonawca OCR/PDF, nie COM Office’a.
-                router.Route(tool, IsOfficeProfile(part.Name) && OcrExecutor.PdfTools.Contains(tool) ? OcrFor() : executor);
+                router.RouteIfFree(tool, IsOfficeProfile(skill) && OcrExecutor.PdfTools.Contains(tool) ? OcrFor() : executor);
             }
         }
 
@@ -1351,8 +1479,9 @@ public partial class HarnessView : UserControl
     /// Sesja zakładki Whiteboard: umiejętność <c>whiteboard</c> (rysowanie na warstwie Amadeusza przez <paramref name="board"/>)
     /// i — gdy <paramref name="withCodeSkills"/> — umiejętności zaznaczone w zakładce Code, z tymi samymi wykonawcami,
     /// folderami i uprawnieniami; zgody pyta <paramref name="panel"/>. Model jak w nagłówku okna. Klienta modelu zamyka wołający.
+    /// <paramref name="historyCloud"/> — zasada chmury dotychczasowej rozmowy tablicy (<see cref="HarnessSession.HistoryCloudProviders"/>).
     /// </summary>
-    internal (HarnessSession Session, ILlmClient Llm) CreateBoardSession(IToolExecutor board, HarnessPanel panel, IList<LlmMessage>? history, bool withCodeSkills)
+    internal (HarnessSession Session, ILlmClient Llm) CreateBoardSession(IToolExecutor board, HarnessPanel panel, IList<LlmMessage>? history, IList<string>? historyCloud, bool withCodeSkills)
     {
         _context = _contextProvider?.Invoke() ?? _context;
         var names = new List<string> { WhiteboardView.SkillName };
@@ -1366,7 +1495,7 @@ public partial class HarnessView : UserControl
         var llm = CreateLlm(profile);
         try
         {
-            return (BuildSession(parts, profile, llm, history, false, null, board, panel), llm);
+            return (BuildSession(parts, profile, llm, history, false, null, board, panel, historyCloud: historyCloud), llm);
         }
         catch
         {
@@ -1409,9 +1538,13 @@ public partial class HarnessView : UserControl
         if (hadConversation)
         {
             RebuildSession();
+            var rule = _current.History.Count > 0 ? _current.HistoryCloudProviders : null;
             Panel.AddInfo(EffectiveProfiles.Count == 0
                 ? "Nie ma wybranej umiejętności — wybierz co najmniej jedną."
-                : "Od teraz umiejętności: " + string.Join(", ", EffectiveProfiles) + " (rozmowa trwa dalej).");
+                : "Od teraz umiejętności: " + string.Join(", ", EffectiveProfiles) + " (rozmowa trwa dalej"
+                  + (rule is not null && CloudProvider.All.Any(p => !HistoryCloudRule.Allows(rule, p.Id))
+                      ? "; jej historia z wynikami wcześniejszych umiejętności nadal idzie tylko tak: " + HistoryCloudRule.Describe(rule) + ")."
+                      : ")."));
         }
         else
         {
@@ -1447,7 +1580,7 @@ public partial class HarnessView : UserControl
             return;
         }
 
-        var forbidding = added.Where(n => !IsRuleOnly(n) && CloudViewModel.SafeSettings(Path.Combine(_context.ProfilesRoot, n))?.Internet != true).ToList();
+        var forbidding = added.Where(n => !IsRuleOnly(n) && CloudViewModel.SafeSettings(ProfilesFolder.FolderOf(n))?.Internet != true).ToList();
         if (forbidding.Count == 0)
         {
             return;
@@ -1469,16 +1602,19 @@ public partial class HarnessView : UserControl
         SkillsSummary.Foreground = (Brush)FindResource(chosen.Count == 0 ? "MutedBrush" : "TextBrush");
         SyncWorkProfile();
         // „amadeusz” ma polecenia (odczyt stanu, przełączanie umiejętności), ale to nie Tekla — w podpowiedziach liczy się jak wiedza.
+        // Umiejętność z poleceniami, ale bez wykonawcy w programie (każda własna), też działa jako sama wiedza.
         bool IsKnowledge(string n) => IsAmadeuszProfile(n)
-            || (n != "cde" && !IsFilesProfile(n) && !IsOfficeProfile(n) && !IsOcrProfile(n) && !IsRfemProfile(n) && !IsRuleOnly(n) && !HarnessProfile.HasHostTools(Path.Combine(_context.ProfilesRoot, n)));
-        var isCde = names.Contains("cde");
+            || (!IsRuleOnly(n) && (ProfilesFolder.IsOwn(n)
+                || (n != "cde" && !IsFilesProfile(n) && !IsOfficeProfile(n) && !IsOcrProfile(n) && !IsRfemProfile(n)
+                    && (!HarnessProfile.HasHostTools(ProfilesFolder.FolderOf(n)) || !HasExecutor(n, CloudViewModel.SafeSettings(ProfilesFolder.FolderOf(n)))))));
+        var isCde = names.Any(n => n == "cde" && !ProfilesFolder.IsOwn(n));
         var isOffice = names.Any(IsOfficeProfile);
         var isOcr = names.Any(IsOcrProfile);
         var isRfem = names.Any(IsRfemProfile);
         var isFiles = names.Any(IsFilesProfile) || isOffice || isOcr || isRfem;   // Office, OCR i RFEM używają tego samego pola z dozwolonymi folderami
         var isComputer = names.Contains("komputer");
         var hasKnowledge = names.Any(IsKnowledge);
-        var hasTekla = names.Any(n => n != "cde" && !IsFilesProfile(n) && !IsOfficeProfile(n) && !IsOcrProfile(n) && !IsRfemProfile(n) && !IsRuleOnly(n) && !IsKnowledge(n));
+        var hasTekla = names.Any(n => n == TeklaSkill && !ProfilesFolder.IsOwn(n));
         // Umiejętność samych zasad (np. formatowanie) nie jest „rolą” — podpowiedzi liczą tylko pozostałe.
         var roleNames = names.Where(n => !IsRuleOnly(n) && n != ReadingSkill).ToList();
         if (roleNames.Count == 0)
@@ -1535,7 +1671,8 @@ public partial class HarnessView : UserControl
                       + "Amadeusz czyta swój stan, ustawienia (bez danych logowania), umiejętności i dzienniki i przełącza umiejętności (za zgodą, od następnego polecenia); "
                       + "ustawień i plików programu nie zmienia. Tylko modele lokalne i Claude — dane Amadeusza nie idą do Gemini ani GPT."
                 : IsKnowledge(name)
-                    ? "Umiejętność oparta na wiedzy: model szuka w dokumentacji (szukaj_wiedzy) i odpowiada, nie wykonuje poleceń. "
+                    ? (HarnessProfile.HasHostTools(ProfilesFolder.FolderOf(name)) ? NoExecutorText(name) + " " : "")
+                      + "Umiejętność oparta na wiedzy: model szuka w dokumentacji (szukaj_wiedzy) i odpowiada, nie wykonuje poleceń. "
                       + (name == "mkk"
                           ? "Przykład: „jak w Hali dodać stężenia dachowe?”, „jaki znak ma siła osiowa w Robocie, a jaki w RFEM?”, „ile zapytań ma plan Free API RFEM 6?”."
                           : name == "tablice"
@@ -1546,7 +1683,7 @@ public partial class HarnessView : UserControl
         }
         else
         {
-            var settings = roleNames.Select(n => CloudViewModel.SafeSettings(Path.Combine(_context.ProfilesRoot, n)) ?? new ProfileSettings()).ToList();
+            var settings = roleNames.Select(n => CloudViewModel.SafeSettings(ProfilesFolder.FolderOf(n)) ?? new ProfileSettings()).ToList();
             var rules = new List<string>();
             if (settings.Any(s => !s.Internet))
             {
@@ -1558,7 +1695,9 @@ public partial class HarnessView : UserControl
 
             var cloud = settings.Skip(1).Aggregate((IEnumerable<string>)settings[0].CloudProviders, (a, s) => a.Intersect(s.CloudProviders, StringComparer.OrdinalIgnoreCase)).ToList();
             rules.Add(cloud.Count == 0 ? "tylko modele lokalne" : "chmura: " + string.Join(", ", cloud.Select(c => CloudProvider.Find(c)?.Family ?? c)));
-            HintText.Text = "Kilka umiejętności naraz: " + string.Join(" + ", roleNames) + ". Obowiązują najostrzejsze zasady: " + string.Join(", ", rules)
+            var noExecutor = roleNames.Where(n => HarnessProfile.HasHostTools(ProfilesFolder.FolderOf(n)) && !HasExecutor(n, CloudViewModel.SafeSettings(ProfilesFolder.FolderOf(n)))).ToList();
+            HintText.Text = string.Concat(noExecutor.Select(n => NoExecutorText(n) + " "))
+                + "Kilka umiejętności naraz: " + string.Join(" + ", roleNames) + ". Obowiązują najostrzejsze zasady: " + string.Join(", ", rules)
                 + ". Polecenie systemowe to suma umiejętności — przy trzech i więcej ustaw kontekst 32 768 (lista „Kontekst” nad rozmową); mały model gorzej wybiera spośród wielu narzędzi."
                 + (SelectedProfiles.Contains("pliki") && isComputer ? " Umiejętność pliki pominięta: komputer ma wszystkie jej polecenia." : "");
         }
@@ -1607,9 +1746,9 @@ public partial class HarnessView : UserControl
     /// Umiejętność samych zasad odpowiedzi (np. formatowanie): bez poleceń gospodarza i bez narzędzi wbudowanych.
     /// W sesji nie jest rolą (<see cref="HarnessProfile.Combine"/>), a w podpowiedziach okna się jej nie liczy.
     /// </summary>
-    private bool IsRuleOnly(string name)
+    private static bool IsRuleOnly(string name)
     {
-        var folder = Path.Combine(_context.ProfilesRoot, name);
+        var folder = ProfilesFolder.FolderOf(name);
         return !HarnessProfile.HasHostTools(folder) && CloudViewModel.SafeSettings(folder) is { BuiltInTools.Count: 0 };
     }
 
@@ -1727,22 +1866,17 @@ public partial class HarnessView : UserControl
         }
     }
 
-    private string FolderOf(string profile) => Path.Combine(_context.ProfilesRoot, profile);
-
-    private static string RepoCache => SkillsViewModel.RepoCache;
-
     /// <summary>Sama aktualizacja wiedzy zaznaczonych profili, gdy mają źródła, a od ostatniej minęło ponad 6 godzin.</summary>
     private async Task AutoSyncAsync()
     {
         foreach (var name in EffectiveProfiles)
         {
-            var folder = FolderOf(name);
-            if (KnowledgeSync.ReadSources(folder).Count == 0)
+            if (ProfilesFolder.SafeSources(name).Count == 0)
             {
                 continue;
             }
 
-            var last = KnowledgeSync.LastSync(folder);
+            var last = KnowledgeSync.LastSyncIn(ProfilesFolder.Locations.KnowledgeFolder(name));
             if (last == null || DateTime.Now - last.Value >= TimeSpan.FromHours(6))
             {
                 await SyncAsync(name);
@@ -1784,8 +1918,7 @@ public partial class HarnessView : UserControl
     /// <summary>Automatyczna aktualizacja dokumentacji umiejętności (ręczna: Ustawienia → Umiejętności → Aktualizuj).</summary>
     private async Task SyncAsync(string profile)
     {
-        var folder = FolderOf(profile);
-        if (KnowledgeSync.ReadSources(folder).Count == 0)
+        if (ProfilesFolder.SafeSources(profile).Count == 0)
         {
             return;
         }
@@ -1793,7 +1926,8 @@ public partial class HarnessView : UserControl
         HintText.Text = "Aktualizuję wiedzę umiejętności " + profile + "…";
         try
         {
-            var result = await Task.Run(() => KnowledgeSync.SyncAsync(folder, RepoCache));
+            // Do folderu użytkownika (%LOCALAPPDATA%\LokalneAI\wiedza\<umiejętność>\zrodla) — folder programu jest tylko do odczytu.
+            var result = await Task.Run(() => KnowledgeSync.SyncAsync(ProfilesFolder.SyncOptions(profile)));
             HintText.Text = "Wiedza umiejętności " + profile + ": " + result + ". Następne polecenie użyje nowych plików.";
             RebuildSession();
         }
@@ -1832,8 +1966,8 @@ public partial class HarnessView : UserControl
         _loading = true;
         foreach (var box in ProfilesPanel.Children.OfType<CheckBox>())
         {
-            var settings = CloudViewModel.SafeSettings(Path.Combine(_context.ProfilesRoot, (string)box.Tag));
-            var needs = settings?.Credential is { Length: > 0 };
+            var settings = CloudViewModel.SafeSettings(ProfilesFolder.FolderOf((string)box.Tag));
+            var needs = settings?.Credential is { Length: > 0 } && !ProfilesFolder.IsOwn((string)box.Tag); // własna umiejętność nie dostaje bazy
             var available = !needs || _testConnectionFile is not null || _context.GetPostgres?.Invoke(CredentialName((string)box.Tag, settings)) is not null;
             box.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
             if (!available && box.IsChecked == true)
@@ -1845,8 +1979,8 @@ public partial class HarnessView : UserControl
 
         _loading = false;
         var database = EffectiveProfiles
-            .Select(n => (Name: n, Settings: CloudViewModel.SafeSettings(Path.Combine(_context.ProfilesRoot, n))))
-            .FirstOrDefault(p => p.Settings?.SqlTools.Count > 0);
+            .Select(n => (Name: n, Settings: CloudViewModel.SafeSettings(ProfilesFolder.FolderOf(n))))
+            .FirstOrDefault(p => p.Settings?.SqlTools.Count > 0 && !ProfilesFolder.IsOwn(p.Name));
         if (database.Name is not null)
         {
             var credentialName = CredentialName(database.Name, database.Settings);
@@ -1994,7 +2128,7 @@ public partial class HarnessView : UserControl
                 return "„" + n + "” (nie ma jej w folderze umiejętności)";
             }
 
-            var settings = CloudViewModel.SafeSettings(Path.Combine(_context.ProfilesRoot, n));
+            var settings = CloudViewModel.SafeSettings(ProfilesFolder.FolderOf(n));
             return settings?.Credential is { Length: > 0 }
                 ? "„" + n + "” (dodaj wpis „" + CredentialName(n, settings) + "” w Ustawieniach → Menedżer poświadczeń)"
                 : "„" + n + "”";
@@ -2200,24 +2334,38 @@ public sealed class HarnessContext
     public Action? Save { get; init; }
 }
 
-/// <summary>Szuka folderu <c>profile</c> (z podfolderami zawierającymi <c>profil.json</c>) obok programu albo wyżej.</summary>
+/// <summary>
+/// Umiejętności okna: skąd są (<see cref="SkillLocations"/> — z instalatora obok programu albo z repozytorium, własne
+/// w <c>%LOCALAPPDATA%\LokalneAI\umiejetnosci</c>), które są wyłączone przez policjanta od gita i gdzie leży ich wiedza i źródła.
+/// Program niczego nie zapisuje w folderze instalacji.
+/// </summary>
 internal static class ProfilesFolder
 {
-    public static string Find()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir != null)
-        {
-            var candidate = Path.Combine(dir.FullName, "profile");
-            if (Directory.Exists(candidate) && Directory.GetFiles(candidate, "profil.json", SearchOption.AllDirectories).Length > 0)
-            {
-                return candidate;
-            }
+    private static readonly Lazy<SkillLocations> LazyLocations = new(() => SkillLocations.Find(AppContext.BaseDirectory));
+    private static readonly Lazy<GitPoliceReport> LazyPolice = new(RunPolice);
 
-            dir = dir.Parent;
+    /// <summary>Układ folderów tego uruchomienia.</summary>
+    public static SkillLocations Locations => LazyLocations.Value;
+
+    /// <summary>Folder umiejętności z instalatora (albo z repozytorium przy pracy z drzewa źródeł).</summary>
+    public static string Find() => Locations.ShippedRoot;
+
+    /// <summary>
+    /// Wynik policjanta od gita — sprawdzany raz, przy pierwszym czytaniu listy umiejętności (start programu);
+    /// znalezisko trafia też do dziennika bezpieczeństwa.
+    /// </summary>
+    public static GitPoliceReport Police => LazyPolice.Value;
+
+    private static GitPoliceReport RunPolice()
+    {
+        var report = Locations.Police();
+        if (report.HasFindings)
+        {
+            SafetyLog.WriteNote("policjant od gita", "pliki gita w folderach Amadeusza; wyłączone umiejętności: "
+                + (report.BlockedSkills.Count == 0 ? "żadna" : string.Join(", ", report.BlockedSkills)), string.Join("; ", report.Findings.Take(20)));
         }
 
-        return Path.Combine(AppContext.BaseDirectory, "profile");
+        return report;
     }
 
     /// <summary>
@@ -2226,9 +2374,78 @@ internal static class ProfilesFolder
     /// </summary>
     public static readonly IReadOnlyCollection<string> Hidden = [WhiteboardView.SkillName];
 
-    public static IEnumerable<string> List(string root)
-        => Directory.Exists(root)
-            ? Directory.GetDirectories(root).Where(d => File.Exists(Path.Combine(d, "profil.json"))).Select(d => Path.GetFileName(d))
-                .Where(n => !Hidden.Contains(n, StringComparer.OrdinalIgnoreCase)).OrderBy(n => n)
-            : Enumerable.Empty<string>();
+    /// <summary>Czy umiejętność jest wyłączona przez policjanta od gita (nie wolno jej wczytać).</summary>
+    public static bool IsBlocked(string name) => Police.BlockedSkills.Contains(name, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Umiejętności do list okna: z instalatora i własne, bez ukrytych i bez wyłączonych przez policjanta, po nazwie.</summary>
+    public static IEnumerable<SkillEntry> Entries()
+        => Locations.List().Where(s => !Hidden.Contains(s.Name, StringComparer.OrdinalIgnoreCase) && !IsBlocked(s.Name)).OrderBy(s => s.Name, StringComparer.Ordinal);
+
+    /// <summary>Nazwy umiejętności do list okna (<see cref="Entries"/>).</summary>
+    public static IEnumerable<string> List() => Entries().Select(s => s.Name);
+
+    /// <summary>Folder umiejętności o tej nazwie: z instalatora, a gdy takiej nie ma — własnej.</summary>
+    public static string FolderOf(string name) => Locations.FolderOf(name);
+
+    /// <summary>Czy umiejętność jest własna użytkownika (nie z instalatora).</summary>
+    public static bool IsOwn(string name) => Locations.IsOwn(name);
+
+    /// <summary>„z instalatora”, „z repozytorium” (praca z drzewa źródeł) albo „własna”.</summary>
+    public static string OriginText(string name)
+        => IsOwn(name) ? "własna" : Locations.IsDevelopment ? "z repozytorium" : "z instalatora";
+
+    /// <summary>
+    /// Aktualizacja wiedzy umiejętności: źródła użytkownika (<c>%APPDATA%\LokalneAI\zrodla\&lt;nazwa&gt;.json</c>) zamiast <c>zrodla.json</c>
+    /// umiejętności, gdy są; pliki do <c>%LOCALAPPDATA%\LokalneAI\wiedza\&lt;nazwa&gt;\zrodla</c>.
+    /// </summary>
+    public static KnowledgeSyncOptions SyncOptions(string name) => new()
+    {
+        ProfileFolder = FolderOf(name),
+        CacheFolder = SkillsViewModel.RepoCache,
+        KnowledgeFolder = Locations.KnowledgeFolder(name),
+        SourcesOverridePath = Locations.SourcesOverride(name),
+    };
+
+    /// <summary>Źródła wiedzy, które naprawdę zostaną użyte (użytkownika albo z umiejętności); uszkodzony plik = brak źródeł.</summary>
+    public static IList<KnowledgeSource> SafeSources(string name)
+    {
+        try
+        {
+            return KnowledgeSync.ReadSources(SyncOptions(name));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or InvalidOperationException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// Uwagi o umiejętnościach do Ustawień → Umiejętności: znaleziska policjanta od gita i własne umiejętności pominięte, bo
+    /// umiejętność z instalatora ma tę samą nazwę. Pusty tekst = nic do zgłoszenia.
+    /// </summary>
+    public static string WarningText()
+    {
+        var lines = new List<string>();
+        if (Police.HasFindings)
+        {
+            lines.Add("Pliki gita w folderach Amadeusza (" + Police.Findings.Count + "): " + string.Join("; ", Police.Findings.Take(8))
+                + (Police.Findings.Count > 8 ? "; …" : "") + ". "
+                + (Police.BlockedSkills.Count == 0 ? "Żadna umiejętność nie jest wyłączona." : "Wyłączone umiejętności: " + string.Join(", ", Police.BlockedSkills) + ".")
+                + " Zainstaluj Amadeusza od nowa albo usuń te pliki i uruchom go ponownie.");
+        }
+
+        if (Police.Unchecked.Count > 0)
+        {
+            lines.Add("Nie sprawdziłem w całości (za dużo plików): " + string.Join("; ", Police.Unchecked) + ".");
+        }
+
+        var shadowed = Locations.Shadowed();
+        if (shadowed.Count > 0)
+        {
+            lines.Add("Pominięte własne umiejętności o nazwie umiejętności z instalatora: " + string.Join(", ", shadowed)
+                + " (zmień nazwę folderu w " + Locations.OwnRoot + ").");
+        }
+
+        return string.Join(Environment.NewLine, lines);
+    }
 }

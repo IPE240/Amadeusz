@@ -43,6 +43,10 @@ public sealed class NetworkViewModel : ObservableObject
     private bool _busy;
     private IReadOnlyList<string> _trialTargets = [];
     private string _slotsNotice = "";
+    private string _ollamaUrl = LokalneAI.Core.Ollama.OllamaClient.DefaultUrl;
+    private string _ollamaExposure = "";
+    private bool _checkingOllama;
+    private readonly Dictionary<string, ComputedRequest> _lastComputed = new(StringComparer.OrdinalIgnoreCase);
 
     public NetworkViewModel(AppSettings settings, StartupOptions startup, Func<Task> onTargetChanged, Action save)
     {
@@ -91,6 +95,7 @@ public sealed class NetworkViewModel : ObservableObject
         _clock = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _clock.Tick += (_, _) => RefreshQueue();
         ResetTokensCommand = new RelayCommand(() => _gateway?.Tokens.Reset());
+        RecheckOllamaCommand = new RelayCommand(RecheckOllamaAsync, () => !_checkingOllama);
         _tokenSave = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
         _tokenSave.Tick += (_, _) => SaveTokens();
         RemoteGateways.Changed += (_, _) => _gateway?.RecheckTargets();
@@ -113,6 +118,63 @@ public sealed class NetworkViewModel : ObservableObject
 
     /// <summary>Zeruje liczniki tokenów (Ustawienia → Kolejka → „Resetuj”).</summary>
     public RelayCommand ResetTokensCommand { get; }
+
+    /// <summary>„Sprawdź ponownie” przy ostrzeżeniu o Ollamie widocznej w sieci (po usunięciu OLLAMA_HOST i ponownym uruchomieniu Ollamy).</summary>
+    public RelayCommand RecheckOllamaCommand { get; }
+
+    /// <summary>
+    /// Ostrzeżenie: Ollama tego komputera jest dostępna w sieci z pominięciem Amadeusza (<see cref="OllamaExposure"/>) — bez hasła
+    /// i szyfrowania; udostępnianie się wtedy nie włącza. Pusty = w porządku.
+    /// </summary>
+    public string OllamaExposureText
+    {
+        get => _ollamaExposure;
+        private set
+        {
+            if (SetProperty(ref _ollamaExposure, value ?? ""))
+            {
+                OnPropertyChanged(nameof(HasOllamaExposure));
+            }
+        }
+    }
+
+    /// <summary>Jest ostrzeżenie o Ollamie widocznej w sieci.</summary>
+    public bool HasOllamaExposure => _ollamaExposure.Length > 0;
+
+    /// <summary>
+    /// „Ostatnio liczył: PC-B — Code: tekla, 14:05 · ten komputer — Czat, 14:03”: gdzie policzono ostatnie zapytania z tego PC,
+    /// osobno dla każdego programu (z nagłówka <c>X-LokalneAI-Liczyl</c> bramy, zdarzenie <see cref="GatewayServer.Computed"/>).
+    /// Pusty = nic jeszcze nie policzono w tym uruchomieniu.
+    /// </summary>
+    public string LastComputedText
+    {
+        get
+        {
+            var recent = _lastComputed.Values.OrderByDescending(r => r.At).Take(4).ToList();
+            return recent.Count == 0 ? "" : "Ostatnio liczył: " + string.Join(" · ", recent.Select(r =>
+                ComputedWhere(r) + " — " + r.Program + ", " + r.At.ToLocalTime().ToString("HH:mm", Pl)));
+        }
+    }
+
+    /// <summary>Gdzie policzono: „ten komputer”, „PC-B” albo „PC-B (10.0.0.5)”, gdy adres z listy nie jest nazwą komputera.</summary>
+    internal static string ComputedWhere(ComputedRequest request)
+    {
+        if (request.ThisComputer)
+        {
+            return "ten komputer";
+        }
+
+        var address = request.Address ?? "";
+        var port = ":" + GatewayOptions.DefaultPort.ToString(CultureInfo.InvariantCulture);
+        if (address.EndsWith(port, StringComparison.Ordinal))
+        {
+            address = address[..^port.Length];
+        }
+
+        return address.Length == 0 || address.Equals(request.Computer, StringComparison.OrdinalIgnoreCase)
+            ? request.Computer
+            : request.Computer + " (" + address + ")";
+    }
 
     /// <summary>Tokeny policzone na tym PC, według komputera, który pytał; ostatni wiersz to suma.</summary>
     public ObservableCollection<TokenRow> Tokens { get; } = [];
@@ -242,7 +304,14 @@ public sealed class NetworkViewModel : ObservableObject
         ? "✓ ustawione na czas kontroli (" + (_startup.GuestPassword is null ? "losowe" : "--haslo") + ", tylko w pamięci, bez Menedżera poświadczeń)."
         : HasGuestPassword
         ? "✓ ustawione (w Menedżerze poświadczeń Windows). Goście wpisują je u siebie: Ustawienia → Menedżer poświadczeń → typ „Amadeusz”, adres = " + Environment.MachineName + "."
-        : "✗ brak — bez hasła brama nie wpuszcza innych komputerów. Co najmniej 8 znaków; może być to samo, co do pulpitu zdalnego tego komputera.";
+        : "✗ brak — bez hasła brama nie wpuszcza innych komputerów. Co najmniej 8 znaków i inne niż hasło do Windows i pulpitu zdalnego — "
+            + "to hasło dostają koledzy. Najprościej: „Wylosuj hasło”.";
+
+    /// <summary>
+    /// „Wylosuj hasło”: mocne, czytelne hasło gościa (20 znaków bez łatwych do pomylenia, w grupach po 4 —
+    /// <see cref="GuestPasswordGenerator"/>). Okno wpisuje je w pole i pokazuje raz do skopiowania; zapis — „Zapisz hasło”.
+    /// </summary>
+    public static string GenerateGuestPassword() => GuestPasswordGenerator.Generate();
 
     /// <summary>Odcisk certyfikatu tej bramy (do porównania u gości przy pierwszym połączeniu); pusty, gdy jeszcze nie udostępniała.</summary>
     public string CertificateText
@@ -250,7 +319,8 @@ public sealed class NetworkViewModel : ObservableObject
         get
         {
             var fingerprint = _gateway?.CertificateFingerprint ?? (_certificate is null ? null : GatewayCertificate.Fingerprint(_certificate));
-            return fingerprint is null ? "" : "Odcisk certyfikatu tego komputera (goście widzą go przy pierwszym połączeniu): " + GatewayCertificate.Describe(fingerprint);
+            return fingerprint is null ? "" : "Odcisk certyfikatu tego komputera (goście porównują go z oknem potwierdzenia, zanim zaczną tu liczyć): "
+                + GatewayCertificate.Describe(fingerprint);
         }
     }
 
@@ -509,6 +579,7 @@ public sealed class NetworkViewModel : ObservableObject
     public async Task StartAsync(string ollamaUrl, string? gpuDescription)
     {
         _gpuDescription = gpuDescription;
+        _ollamaUrl = ollamaUrl;
         CheckAddressesAtStart();
         var options = BuildOptions(ollamaUrl);
         var gateway = new GatewayServer(options);
@@ -549,6 +620,7 @@ public sealed class NetworkViewModel : ObservableObject
         RefreshTokens();
         gateway.Activity += (_, text) => Application.Current?.Dispatcher.InvokeAsync(() => AddActivity(text));
         gateway.SharingStopped += (_, reason) => Application.Current?.Dispatcher.InvokeAsync(() => OnSharingStopped(reason));
+        gateway.Computed += (_, computed) => Application.Current?.Dispatcher.InvokeAsync(() => OnComputed(computed));
         if (options.IsRemote && await CheckRemoteAsync(options.RemoteUrl!, interactive: false) is { } remote)
         {
             // Nazwa z odpowiedzi tamtego komputera (adres w ustawieniach bywa samym IP).
@@ -560,11 +632,96 @@ public sealed class NetworkViewModel : ObservableObject
         Notify();
         _ = UpdateFirewallTextAsync();
         _ = ApplySlotsAsync();
+        _ = CheckOllamaExposureAsync();
     }
 
     /// <summary>Zmiana adresu Ollamy na tym PC (pole w Ustawieniach).</summary>
     public Task SetOllamaUrlAsync(string url)
-        => _gateway is null ? Task.CompletedTask : _gateway.ApplyAsync(_gateway.Options with { OllamaUrl = url });
+    {
+        _ollamaUrl = url;
+        return _gateway is null ? Task.CompletedTask : _gateway.ApplyAsync(_gateway.Options with { OllamaUrl = url });
+    }
+
+    /// <summary>Zapytanie z tego PC policzone: zapamiętuje, kto liczył, osobno dla każdego programu.</summary>
+    private void OnComputed(ComputedRequest computed)
+    {
+        _lastComputed[computed.Program] = computed;
+        if (_lastComputed.Count > 20)
+        {
+            foreach (var old in _lastComputed.Values.OrderByDescending(r => r.At).Skip(20).ToList())
+            {
+                _lastComputed.Remove(old.Program);
+            }
+        }
+
+        OnPropertyChanged(nameof(LastComputedText));
+    }
+
+    /// <summary>
+    /// Czy Ollama tego komputera jest widoczna w sieci z pominięciem Amadeusza (<see cref="OllamaExposure.CheckAsync(string?, CancellationToken)"/>):
+    /// przy starcie i po „Sprawdź ponownie”. Wynik trafia do ostrzeżenia w Udostępnianiu, do zdarzeń i na pasek stanu.
+    /// </summary>
+    private async Task CheckOllamaExposureAsync()
+    {
+        _checkingOllama = true;
+        CommandManager.InvalidateRequerySuggested();
+        try
+        {
+            UpdateOllamaExposure(await OllamaExposure.CheckAsync(_ollamaUrl));
+        }
+        finally
+        {
+            _checkingOllama = false;
+            CommandManager.InvalidateRequerySuggested();
+        }
+    }
+
+    private void UpdateOllamaExposure(string? problem)
+    {
+        if (problem is not null && problem != _ollamaExposure)
+        {
+            AddActivity(problem);
+        }
+
+        OllamaExposureText = problem ?? "";
+        Notify();
+    }
+
+    /// <summary>
+    /// „Sprawdź ponownie”: po usunięciu <c>OLLAMA_HOST</c> i ponownym uruchomieniu Ollamy sprawdza jeszcze raz, a gdy jest w porządku,
+    /// a udostępnianie jest włączone i brama go nie otworzyła — uruchamia bramę od nowa (sama sprawdza Ollamę przed udostępnianiem).
+    /// </summary>
+    private async Task RecheckOllamaAsync()
+    {
+        await CheckOllamaExposureAsync();
+        if (HasOllamaExposure || _gateway is null || !_shareOnLan || _gateway.IsListeningOnLan)
+        {
+            return;
+        }
+
+        try
+        {
+            await _gateway.StopAsync();
+            await _gateway.StartAsync();
+        }
+        catch (GatewayException e)
+        {
+            AddActivity(e.Message);
+        }
+
+        if (_gateway.OllamaExposureProblem is { } problem)
+        {
+            UpdateOllamaExposure(problem);
+        }
+
+        DescribeGateway();
+        Notify();
+        if (_gateway.IsRunning && _gateway.LocalUrl != GatewayUrl)
+        {
+            GatewayUrl = _gateway.LocalUrl;
+            await _onTargetChanged();
+        }
+    }
 
     public async Task StopAsync()
     {
@@ -732,14 +889,15 @@ public sealed class NetworkViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Inne zaznaczone komputery z listy (bez głównego — bramie to nie przeszkadza). Kontrola bez klikania nie sięga do komputerów
-    /// z ustawień użytkownika: bierze tylko dalsze adresy z <c>--cel a,b</c>.
+    /// Inne zaznaczone komputery z listy (bez głównego — bramie to nie przeszkadza), tylko potwierdzone (odcisk certyfikatu porównany
+    /// przez użytkownika — <see cref="LokalneAI.Core.AgentMachineSetting.ConfirmedFingerprint"/>). Kontrola bez klikania nie sięga do
+    /// komputerów z ustawień użytkownika: bierze tylko dalsze adresy z <c>--cel a,b</c>.
     /// </summary>
     private IReadOnlyList<ComputeTarget> SpareTargets()
     {
         var addresses = _startup.IsAutoTest
             ? _trialTargets.Select(a => (Address: a, Name: (string?)null))
-            : _settings.AgentMachines.Where(m => m.Enabled).Select(m => (m.Address, m.Name));
+            : _settings.AgentMachines.Where(m => m.Enabled && m.IsConfirmed).Select(m => (m.Address, m.Name));
         var list = new List<ComputeTarget>();
         foreach (var (address, name) in addresses)
         {
@@ -762,7 +920,9 @@ public sealed class NetworkViewModel : ObservableObject
 
     /// <summary>
     /// Sprawdza bramę innego komputera: szyfrowanie z przypiętym certyfikatem i hasło gościa. Z <paramref name="interactive"/>
-    /// (kliknięcie „Połącz”) pyta o zgodę na zmieniony certyfikat i o brakujące albo złe hasło (zapis w Menedżerze poświadczeń).
+    /// (kliknięcie „główny”) przy pierwszym kontakcie i przy zmienionym certyfikacie pokazuje pełny odcisk do porównania
+    /// (<see cref="AgentMachinesViewModel.ConfirmMachineAsync"/>, domyślnie „Nie”) i pyta o brakujące albo złe hasło (zapis
+    /// w Menedżerze poświadczeń). Bez potwierdzenia nic — ani hasło, ani zapytanie — nie idzie do tamtego komputera.
     /// </summary>
     private async Task<PeerInfo?> CheckRemoteAsync(string url, bool interactive)
     {
@@ -770,17 +930,17 @@ public sealed class NetworkViewModel : ObservableObject
         var uri = new Uri(url);
         var probe = await GatewayServer.ProbeAsync(url, TimeSpan.FromSeconds(4), RemoteGateways.Trust, checkPassword: true);
         var owner = Application.Current?.MainWindow;
-        if (interactive && probe.CertificateChanged && probe.Fingerprint is { } fingerprint)
+        if (interactive && (probe.CertificateChanged || probe.Unconfirmed))
         {
-            var answer = MessageBox.Show(owner!,
-                probe.Error + "\n\nOdcisk teraz: " + GatewayCertificate.Describe(fingerprint)
-                + "\n\nZaufać nowemu certyfikatowi? Wybierz „Tak” tylko wtedy, gdy ten sam odcisk widać na tamtym komputerze (Ustawienia → Udostępnianie).",
-                "Certyfikat innego komputera się zmienił", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
-            if (answer == MessageBoxResult.Yes)
+            var (fingerprint, error) = await AgentMachinesViewModel.ConfirmMachineAsync(url);
+            if (fingerprint is null)
             {
-                RemoteGateways.Trust.Accept(GatewayTrust.Key(uri), fingerprint);
-                probe = await GatewayServer.ProbeAsync(url, TimeSpan.FromSeconds(4), RemoteGateways.Trust, checkPassword: true);
+                RemoteOk = false;
+                RemoteDescription = "✗ " + (error ?? $"Odcisk certyfikatu {uri.Authority} nie został potwierdzony — komputer główny się nie zmienia.");
+                return null;
             }
+
+            probe = await GatewayServer.ProbeAsync(url, TimeSpan.FromSeconds(4), RemoteGateways.Trust, checkPassword: true);
         }
 
         if (probe.Info is { } peer)
@@ -834,9 +994,9 @@ public sealed class NetworkViewModel : ObservableObject
         RemoteGpu = probe.Info.Gpu;
         RemoteMaxContext = probe.Info.MaxContext > 0 ? probe.Info.MaxContext : null;
         RemoteDescription = "✓ główny: " + AgentMachinesViewModel.Describe(probe.Info) + " · połączenie szyfrowane"
-            + (probe.FirstContact && probe.Fingerprint is { } first
-                ? " · pierwsze połączenie — zapamiętałem odcisk certyfikatu " + GatewayCertificate.Describe(first[..16]) + "… (porównaj z Ustawieniami → Udostępnianie na " + probe.Info.Computer + ")"
-                : "");
+            + (probe.FirstContact && probe.Fingerprint is { Length: >= 16 } first
+                ? " · pierwsze połączenie (kontrola bez klikania) — odcisk " + GatewayCertificate.Describe(first[..16]) + "… tylko w pamięci"
+                : " · odcisk certyfikatu potwierdzony");
         return probe.Info;
     }
 
@@ -878,7 +1038,7 @@ public sealed class NetworkViewModel : ObservableObject
 
             SearchText = Peers.Count == 0
                 ? "Nie znalazłem komputerów, które udostępniają model w tej podsieci. Adres możesz też wpisać ręcznie."
-                : $"Znalezione: {Peers.Count}. „Dodaj” dopisuje komputer do listy.";
+                : $"Znalezione: {Peers.Count}. „Dodaj” dopisuje komputer do listy odznaczony — nazwę i kartę podaje on sam; liczyć zacznie po zaznaczeniu „licz” i porównaniu odcisku certyfikatu.";
         }
         catch (System.Net.Sockets.SocketException e)
         {
@@ -914,6 +1074,11 @@ public sealed class NetworkViewModel : ObservableObject
         catch (GatewayException e)
         {
             AddActivity(e.Message);
+        }
+
+        if (_gateway.OllamaExposureProblem is { } exposed)
+        {
+            UpdateOllamaExposure(exposed); // brama nie udostępnia, dopóki Ollama jest widoczna w sieci
         }
 
         DescribeGateway();
@@ -1085,7 +1250,8 @@ public sealed class NetworkViewModel : ObservableObject
         var served = _gateway?.Queue.ServedForOthers ?? 0;
         var queue = _gateway is null ? "Kolejka: brak bramy" : $"Kolejka: liczy {running}, czeka {waiting}";
         var sharing = _gateway?.IsListeningOnLan == true ? $" · Udostępniam w sieci (policzone dla innych: {served})" : "";
-        QueueText = queue + sharing;
+        var exposed = HasOllamaExposure ? "⚠ Ollama widoczna w sieci z pominięciem Amadeusza (Ustawienia → Udostępnianie) · " : "";
+        QueueText = exposed + queue + sharing;
         OnPropertyChanged(nameof(QueueSummary));
         OnPropertyChanged(nameof(ShareSummary));
         OnPropertyChanged(nameof(IsQueueEmpty));
