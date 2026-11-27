@@ -105,6 +105,13 @@ dotnet run --project narzedzia\sprawdz_przyklady -f net10.0-windows   # przykła
     w ukryciu i nie sięga do innych komputerów ([docs/bezpieczenstwo.md](docs/bezpieczenstwo.md), decyzja z 2026-11-19).
     Nowe narzędzie, które zapisuje pliki albo uruchamia programy, musi być objęte strażnikiem (parametry ścieżek, `IWorkingFolderProvider`)
     i dostać przypadki w `SafetyTests` albo w korpusie `LokalneAI.Harness.Tests\Dane\straznik_korpus.jsonl`.
+14. **Wtyczka CDE zależy od bibliotek i dwóch umiejętności — styk pilnuje test kontraktu.** Strona CDE odpowiada na pytania
+    programem `CdeAmadeusz.exe` z repozytorium CDE (`wtyczki\amadeusz\`, utrzymują go opiekunowie CDE), który osadza
+    `LokalneAI.Harness` i `LokalneAI.Harness.Postgres` oraz umiejętności `cde` i `formatowanie`. Ten styk sprawdza
+    `WtyczkaCdeKontraktTests` (część zwykłego `dotnet test`). Jeśli Twoja zmiana wymaga zmiany tego testu, łamie wtyczkę:
+    wpisz ją z datą do „Zmian kontraktu” w [docs/wtyczka-cde.md](docs/wtyczka-cde.md), napisz to w opisie commitu i przekaż
+    użytkownikowi, żeby dał znać opiekunom CDE; testu nie poprawiaj po cichu. Do programu Amadeusz nie dodawaj kodu dla CDE
+    (serwera, portu, trybu obsługi) — decyzja użytkownika z 2026-11-18, potwierdzona 2026-11-28 (pull request #1 zamknięty).
 
 ## Konwencje
 
@@ -275,7 +282,8 @@ Zasady: [docs/zasady-opisow-dla-ai.md](docs/zasady-opisow-dla-ai.md). W tym repo
   w `profile\formatowanie\system.md` (test `ChartSpecTests` sprawdza, że opisuje każde pole i że przykład się czyta) i rysowanie
   w `ChartView` (`LokalneAI.Harness.Wpf`). Nowa opcja = wszystkie trzy. Zakładka Czat bierze `system.md` tej umiejętności
   bezpośrednio (`MainViewModel.FormattingRules`). Sortowanie i odwrócenie kolejności są zrobione już w `Parse` — `Labels` i `Series`
-  są w kolejności rysowania, więc „Kopiuj do Excela” też daje posortowane dane.
+  są w kolejności rysowania, więc „Kopiuj do Excela” też daje posortowane dane. Czwarte miejsce jest poza tym repozytorium: strona CDE rysuje
+  te same wykresy własnym kodem ([docs/wtyczka-cde.md](docs/wtyczka-cde.md)) — nowy rodzaj wykresu trzeba wpisać do „Zmian kontraktu”.
 
 ## Warsztat: centrala i skrzynka pytań
 
@@ -304,6 +312,7 @@ Sposób pracy ustalony z użytkownikiem 2026-11-26 (szczegóły i format: `skrzy
 | [docs/wiedza-dla-modeli.md](docs/wiedza-dla-modeli.md) | wszyscy | gdzie wkładać dokumentację dla lokalnych modeli i jak ją pisać |
 | [docs/zasady-opisow-dla-ai.md](docs/zasady-opisow-dla-ai.md) | programiści | kiedy i co opisywać dla AI |
 | [docs/siec.md](docs/siec.md) | wszyscy | kolejka, lista komputerów „Gdzie liczyć” i wybór wolnego, model „domyślny”, gniazda, udostępnianie w podsieci, bezpieczeństwo |
+| [docs/wtyczka-cde.md](docs/wtyczka-cde.md) | agenci AI, programiści | od czego zależy wtyczka strony CDE (repozytorium CDE), test kontraktu i „Zmiany kontraktu” |
 | [docs/serwer-modelu.md](docs/serwer-modelu.md) | administrator | Ollama na serwerze w biurze |
 | [docs/badania/funkcje-aplikacji.md](docs/badania/funkcje-aplikacji.md) | wszyscy | co mają inne aplikacje i harnessy, kolejność dalszych prac |
 | [docs/wybor-modelu.md](docs/wybor-modelu.md) | wszyscy | porównanie modeli |
