@@ -32,6 +32,16 @@ public sealed class CodeConversation
 
     public DateTime Updated { get; set; }
 
+    /// <summary>
+    /// Kiedy użytkownik ostatnio wysłał polecenie (Enter) — po tym sortuje się lista rozmów. Zapis rozmowy bez nowego polecenia
+    /// (przejście do innej, zmiana nazwy, przeniesienie) go nie zmienia. Null w plikach sprzed tej zmiany — wtedy <see cref="Updated"/>.
+    /// </summary>
+    public DateTime? LastPrompt { get; set; }
+
+    /// <summary>Data do sortowania listy rozmów: ostatnie polecenie, a w starszych plikach ostatni zapis.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public DateTime Activity => LastPrompt ?? Updated;
+
     /// <summary>Profile, z którymi rozmowa była ostatnio prowadzona (np. <c>tekla</c>, <c>komputer</c>).</summary>
     public List<string> Profiles { get; set; } = [];
 
@@ -43,6 +53,15 @@ public sealed class CodeConversation
 
     /// <summary>To, co dostaje model przy wznowieniu: wiadomości <c>user</c>/<c>assistant</c> bez polecenia systemowego.</summary>
     public List<CodeConversationMessage> History { get; set; } = [];
+
+    /// <summary>
+    /// Zasada chmury historii (<c>HistoryCloudRule</c> w LokalneAI.Harness): dostawcy (<c>anthropic</c>, <c>openai</c>, <c>google</c>),
+    /// którym wolno wysłać <see cref="History"/> — część wspólna pól „chmura” umiejętności, które w tej rozmowie działały (także
+    /// u podagentów), zawężona po czytaniu danych samego Amadeusza. Zostaje po odznaczeniu umiejętności i zmianie modelu. Pusta lista =
+    /// tylko modele lokalne; null = bez ograniczeń albo plik sprzed tej zmiany (okno liczy wtedy zasadę z <see cref="Profiles"/>).
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? HistoryCloudProviders { get; set; }
 }
 
 /// <summary>Wpis widoczny w oknie rozmowy.</summary>
@@ -57,6 +76,13 @@ public sealed class CodeConversationEntry
 
     /// <summary>Wynik wywołania: true/false; null = nie dotyczy.</summary>
     public bool? Success { get; set; }
+
+    /// <summary>Tokeny i czasy przy wpisie (zakładka Code z „Pokaż tokeny i czasy”); null = brak.</summary>
+    public string? Metrics { get; set; }
+
+    /// <summary>Wpisy podrzędne (rodzaj <c>Agent</c> = podagent: jego polecenie, wywołania, kroki i odpowiedź); null = zwykły wpis.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public List<CodeConversationEntry>? Children { get; set; }
 }
 
 /// <summary>Wiadomość dla modelu.</summary>
@@ -118,7 +144,7 @@ public static class CodeConversationStore
             var conversation = Load(file);
             if (conversation is not null)
             {
-                list.Add(new CodeConversationInfo(Path.GetFileNameWithoutExtension(file), conversation.Title, conversation.Updated, file));
+                list.Add(new CodeConversationInfo(Path.GetFileNameWithoutExtension(file), conversation.Title, conversation.Activity, file));
             }
         }
 

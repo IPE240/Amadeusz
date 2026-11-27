@@ -74,9 +74,41 @@ namespace LokalneAI.Harness.Tools
                 throw new InvalidOperationException("Polecenie „" + call.Name + "” nie ma szablonu.");
             }
 
-            var path = Path.Combine(_options.ProfileFolder ?? "", call.Definition.Template);
-            var template = File.ReadAllText(path, Encoding.UTF8);
+            var template = File.ReadAllText(TemplatePath(_options.ProfileFolder, call.Definition.Template), Encoding.UTF8);
             return Fill(template, call);
+        }
+
+        /// <summary>Podfolder profilu, w którym muszą leżeć szablony skryptów.</summary>
+        public const string TemplatesFolder = "szablony";
+
+        /// <summary>
+        /// Pełna ścieżka szablonu polecenia. Ścieżka z <c>narzedzia.json</c> (<paramref name="template"/>) musi być względna,
+        /// bez <c>..</c> i po rozwinięciu leżeć w <c>&lt;profil&gt;\szablony\</c> — inaczej <see cref="InvalidOperationException"/>:
+        /// plik umiejętności nie wskaże skryptu spoza własnego folderu szablonów.
+        /// </summary>
+        public static string TemplatePath(string profileFolder, string template)
+        {
+            var text = (template ?? "").Trim();
+            if (string.IsNullOrWhiteSpace(profileFolder))
+            {
+                throw new InvalidOperationException("Brak folderu profilu z szablonami.");
+            }
+
+            if (text.Length == 0 || Path.IsPathRooted(text) || text.IndexOf(':') >= 0 || text[0] == '/' || text[0] == '\\'
+                || text.Split('/', '\\').Any(s => s.Trim() == ".." || s.Trim() == "."))
+            {
+                throw new InvalidOperationException("Szablon polecenia musi być ścieżką względną w folderze " + TemplatesFolder + "\\ umiejętności, bez „..”: " + Text.Shorten(text, 80));
+            }
+
+            var root = Path.GetFullPath(Path.Combine(profileFolder, TemplatesFolder)).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var full = Path.GetFullPath(Path.Combine(profileFolder, text.Replace('/', Path.DirectorySeparatorChar)));
+            if (!full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || full.Length <= root.Length + 1
+                || full[full.Length - 1] == Path.DirectorySeparatorChar)
+            {
+                throw new InvalidOperationException("Szablon polecenia musi leżeć w folderze " + TemplatesFolder + "\\ umiejętności: " + Text.Shorten(text, 80));
+            }
+
+            return full;
         }
 
         /// <inheritdoc/>
@@ -88,7 +120,16 @@ namespace LokalneAI.Harness.Tools
                 return ToolResult.Error("BLAD: " + problem);
             }
 
-            var script = Render(call);
+            string script;
+            try
+            {
+                script = Render(call);
+            }
+            catch (Exception e) when (e is InvalidOperationException || e is IOException || e is UnauthorizedAccessException)
+            {
+                return ToolResult.Error("BLAD: " + e.Message + " Nic nie wykonano.");
+            }
+
             var name = "cmd_lokalneai_" + DateTime.Now.ToString("yyyyMMdd_HHmmss_fff", CultureInfo.InvariantCulture) + "_" + call.Name;
             var scriptPath = Path.Combine(_options.ExchangeFolder, name + ".cs");
             var resultPath = Path.Combine(_options.ExchangeFolder, name + ".result.txt");

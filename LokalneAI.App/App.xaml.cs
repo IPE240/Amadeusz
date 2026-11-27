@@ -42,6 +42,21 @@ public partial class App : Application
             window.EnableTray();
             window.Show();
             ListenForShowRequests(window);
+            WarnAboutGitTraces(window);
+        }
+    }
+
+    /// <summary>
+    /// Policjant od gita (<see cref="ProfilesFolder.Police"/>, sprawdzony przy wczytaniu listy umiejętności): gdy w folderze
+    /// programu, umiejętności albo wiedzy są pliki gita, jedno okienko z listą ścieżek. Umiejętności, których to dotyczy, nie są
+    /// wczytywane; wpis jest też w dzienniku bezpieczeństwa i w Ustawieniach → Umiejętności. W kontroli bez klikania okienka nie ma
+    /// (znalezisko trafia do <c>wynik.json</c>).
+    /// </summary>
+    private static void WarnAboutGitTraces(Window owner)
+    {
+        if (ProfilesFolder.Police.Describe() is { } text)
+        {
+            MessageBox.Show(owner, text, "Amadeusz — pliki gita w folderach programu", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 

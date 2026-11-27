@@ -48,9 +48,11 @@ ani odpowiedziach HTTP.
 Gdzie liczy model, decyduje okno (*Ustawienia → Gdzie liczyć*). Pytania z CDE czekają w tej samej kolejce co czat,
 widać je jako „CDE: <pytający>”. Strona CDE o tym nie wie.
 
-**Gdy „Gdzie liczyć” wskazuje inny komputer,** pytania i wyniki z bazy (np. godziny pytającego) idą do niego po sieci
-biura zwykłym HTTP. Właściciel tamtego komputera widzi w swojej kolejce etykietę „CDE: login”. To świadomy wybór
-właściciela serwera, ale trzeba o nim wiedzieć. Tamten komputer musi przyjmować od innych kontekst **co najmniej 16384**
+**Gdy „Gdzie liczyć” wskazuje inny komputer albo lista ma zaznaczone zapasowe komputery** (brama liczy na wolnym, gdy
+główny jest zajęty), pytania i wyniki z bazy (np. godziny pytającego) mogą iść do tamtych komputerów po sieci biura —
+szyfrowanym połączeniem (HTTPS z przypiętym odciskiem certyfikatu i hasłem gościa, [siec.md](siec.md)). Właściciel tamtego
+komputera widzi w swojej kolejce etykietę „CDE: login”. To świadomy wybór właściciela serwera, ale trzeba o nim wiedzieć —
+sekcja „Obsługa CDE” wymienia te komputery. Tamte komputery muszą przyjmować od innych kontekst **co najmniej 16384**
 (*Udostępnianie → Największy kontekst dla innych*). Inaczej każde pytanie skończy się błędem 503, a przyczyna pojawi się
 w sekcji „Obsługa CDE”.
 
@@ -62,8 +64,8 @@ w sekcji „Obsługa CDE”.
 | tylko sparowany program | z wejścia korzysta tylko ten, kto zna klucz parowania. W wersji 1 kontraktu mógł to być każdy proces i każdy użytkownik zalogowany na tym komputerze; a gdy Amadeusz był wyłączony, obcy proces mógł zająć port i odebrać hasło. Teraz strona CDE sprawdza podpis Amadeusza, zanim cokolwiek wyśle, a treść pytania i odpowiedzi jest szyfrowana |
 | bez przeglądarek | zapytanie z nagłówkiem `Origin` dostaje 403; nagłówek `Host` musi być `127.0.0.1`, `localhost` albo `[::1]` (ochrona przed podmianą DNS) |
 | tylko programy | każde zapytanie musi mieć nagłówek `X-LokalneAI-Program` (np. `CDE`), a POST — `Content-Type: application/json` |
-| tylko umiejętność `cde` | profil `profile\cde` z folderu programu (bez szukania w innych folderach), wczytywany przy każdym pytaniu. Profil z poleceniem zmieniającym dane, z poleceniem innym niż SQL albo z internetem jest odrzucany (500). Umiejętności działające na komputerze (`pliki`, `komputer`, `office`, `tekla`) — nigdy |
-| tylko odczyt bazy | `PostgresReadOnlyExecutor`: transakcja READ ONLY, limit czasu zapytania, zawsze ROLLBACK, strażnik `SqlGuard` i lista zabronionych relacji profilu. Zgoda na zmiany zawsze „nie” |
+| tylko umiejętność `cde` | profil `profile\cde` z instalatora (`%ProgramFiles%\Amadeusz\profile\cde`, tylko do odczytu; przy pracy z repozytorium — `profile\cde` repozytorium, `SkillLocations`), wczytywany przy każdym pytaniu. Nigdy własna umiejętność `cde` użytkownika (`%LOCALAPPDATA%\LokalneAI\umiejetnosci`) ani jego wiedza do niej (`%LOCALAPPDATA%\LokalneAI\wiedza\cde`); umiejętność wyłączona przez policjanta od gita — błąd 500. Profil z poleceniem zmieniającym dane, z poleceniem innym niż SQL albo z internetem jest odrzucany (500). Umiejętności działające na komputerze (`pliki`, `komputer`, `office`, `tekla`) — nigdy |
+| tylko odczyt bazy | `PostgresReadOnlyExecutor`: transakcja READ ONLY, limit czasu zapytania, zawsze ROLLBACK, strażnik `SqlGuard` i lista zabronionych relacji profilu. Każde wywołanie przechodzi też przez strażnika bezpieczeństwa sesji (`SafetyGuard`, [bezpieczenstwo.md](bezpieczenstwo.md)) — bez dziennika blokad, bo argumenty to SQL. Zgoda na zmiany i na „zawsze pytaj” zawsze „nie”. Historia z CDE idzie tylko do modelu lokalnego (`HistoryCloudProviders` puste) |
 | bez własnych uprawnień | Amadeusz łączy się loginem i hasłem użytkownika zalogowanego do CDE, przysłanymi w pytaniu. Ma dokładnie te prawa, co ten użytkownik (o ile `pg_hba.conf` wymaga hasła — punkt 6 wyżej). Pole `host` musi być jednym serwerem: bez przecinków, ukośników i spacji |
 | tylko model lokalny | model z listy komputera, który liczy (Ollama przez bramę okna). Model w chmurze i modele „-cloud” Ollamy — nigdy, nawet gdy są wybrane w oknie; gdy ustawienia okna kierują liczenie poza sieć biura, wejście odpowiada 503, zanim połączy się z bazą. Internet dla modelu wyłączony |
 | bez pamięci | rozmowa jest bezstanowa: historia wraca w odpowiedzi, a CDE odsyła ją z następnym pytaniem. Z bazą program łączy się przez źródło połączeń zbudowane na jedno pytanie i zwalniane po nim, więc po pytaniu hasło nie zostaje w żadnej strukturze programu (zwykłe `new NpgsqlConnection(tekst)` zostawiłoby je w statycznym słowniku Npgsql do końca procesu — pilnuje tego test). Kopie w pamięci zarządzanej znikają przy odśmiecaniu; bufory z treścią program zeruje sam, na ile się da |
@@ -183,8 +185,9 @@ Odpowiedź `200` (po odszyfrowaniu):
   `szukaj_wiedzy`) `cel`, `sql` i `wiersze` są `null`.
 - `historia`: historia wejściowa i ta wymiana: pytanie i `tekst` odpowiedzi, bez wyników narzędzi. Gdy przekroczyłaby
   20 wiadomości albo 20 000 znaków, najstarsze wiadomości odpadają, więc zawsze da się ją odesłać.
-- `liczyl`: komputer, który liczył (ten albo wybrany w „Gdzie liczyć”); `null`, gdy brama okna nie działa (wtedy
-  okno nie wie, kto liczy). `tokeny_*` to suma wszystkich kroków modelu w tej turze.
+- `liczyl`: komputer główny z „Gdzie liczyć” (ten albo inny); `null`, gdy brama okna nie działa (wtedy okno nie wie,
+  kto liczy). Gdy brama policzyła na wolnym zapasowym komputerze, `liczyl` nadal podaje główny — kto naprawdę liczył,
+  widać w kolejce okna („na <komputer>”). `tokeny_*` to suma wszystkich kroków modelu w tej turze.
 
 Błędy mają postać `{"blad": "<zdanie po polsku dla człowieka>", "kod": "<kod>"}` — po odszyfrowaniu pytania zaszyfrowaną:
 
@@ -199,7 +202,7 @@ Błędy mają postać `{"blad": "<zdanie po polsku dla człowieka>", "kod": "<ko
 | 429 | `zajete` | za dużo pytań naraz | tak |
 | 503 | `model_niedostepny` | Ollama, brama albo komputer liczący nie odpowiada albo odrzuca zapytanie (np. za duży kontekst); brak modelu do obsługi CDE; ustawienia okna kierują liczenie poza sieć biura (sprawdzane przed bazą); wejście wyłączone w trakcie pytania | tak |
 | 504 | `limit_czasu` | przekroczony `limit_czasu_s` | tak |
-| 500 | `blad_wewnetrzny` | reszta, bez szczegółów (np. brak profilu `cde` obok programu) | tak |
+| 500 | `blad_wewnetrzny` | reszta, bez szczegółów (np. brak umiejętności `cde` w instalacji albo wyłączona przez policjanta od gita) | tak |
 
 Kolejność sprawdzeń: nagłówki (403), ścieżka (404), `Content-Type` i ciało (400 jawnie), wyzwanie i odszyfrowanie
 (403), treść pytania (400), limit równoległych (429), model (400 albo 503), komputer liczący w sieci biura (503), baza

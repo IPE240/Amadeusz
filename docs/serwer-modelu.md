@@ -9,6 +9,13 @@ w „Gdzie liczyć”. Ollama zostaje wtedy na `127.0.0.1`. Brama przepuszcza ty
 kolejkę i daje pierwszeństwo właścicielowi. Opis niżej (Ollama otwarta w sieci) dotyczy serwera bez okna albo
 innych programów niż LokalneAI.
 
+> **Uwaga (2026-11-27): tryb „serwer modelu” koliduje z zasadą „wszystko przez Amadeusza, szyfrowane”.** Amadeusz
+> uruchomiony na komputerze z Ollamą na `0.0.0.0` (albo z otwartym portem 11434 w sieci) pokazuje ostrzeżenie
+> o wystawieniu Ollamy i **nie udostępnia** (`OllamaExposure`). **Zalecane zamiast tego:** Amadeusz z włączonym
+> udostępnianiem na serwerze (Ollama zostaje na `127.0.0.1`), a na komputerach biura serwer jako „główny” na liście
+> „Gdzie liczyć” (instalator: `-BezOllamy`). Decyzja czeka na odpowiedź użytkownika (pytanie 015 w `skrzynka`);
+> opis niżej zostaje dla serwera bez Amadeusza i innych programów niż LokalneAI.
+
 ## Ollama na serwerze (najprościej)
 
 1. Instalacja (PowerShell, bez praw administratora):

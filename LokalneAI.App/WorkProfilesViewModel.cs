@@ -13,14 +13,12 @@ public sealed class WorkProfilesViewModel : ObservableObject
 {
     private readonly AppSettings _settings;
     private readonly Action _saveSettings;
-    private readonly string _skillsRoot;
     private bool _loading;
 
-    public WorkProfilesViewModel(AppSettings settings, Action saveSettings, string skillsRoot)
+    public WorkProfilesViewModel(AppSettings settings, Action saveSettings)
     {
         _settings = settings;
         _saveSettings = saveSettings;
-        _skillsRoot = skillsRoot;
         AddCommand = new RelayCommand(Add);
         RestoreDefaultsCommand = new RelayCommand(RestoreDefaults);
         Reload();
@@ -46,7 +44,7 @@ public sealed class WorkProfilesViewModel : ObservableObject
     {
         _loading = true;
         Rows.Clear();
-        var skills = ProfilesFolder.List(_skillsRoot).ToList();
+        var skills = ProfilesFolder.List().ToList();
         foreach (var profile in _settings.WorkProfiles ?? WorkProfileSetting.Defaults())
         {
             Rows.Add(new WorkProfileRow(this, profile.Name, skills, profile.Skills, profile.Models));
@@ -58,7 +56,7 @@ public sealed class WorkProfilesViewModel : ObservableObject
 
     private void Add()
     {
-        var skills = ProfilesFolder.List(_skillsRoot).ToList();
+        var skills = ProfilesFolder.List().ToList();
         Rows.Add(new WorkProfileRow(this, UniqueName("Nowy profil", null), skills, [], []));
         Commit();
     }
@@ -66,7 +64,7 @@ public sealed class WorkProfilesViewModel : ObservableObject
     /// <summary>Dopisuje domyślne profile, których nazw nie ma na liście (istniejących nie zmienia).</summary>
     private void RestoreDefaults()
     {
-        var skills = ProfilesFolder.List(_skillsRoot).ToList();
+        var skills = ProfilesFolder.List().ToList();
         foreach (var profile in WorkProfileSetting.Defaults())
         {
             if (!Rows.Any(r => string.Equals(r.Name, profile.Name, StringComparison.OrdinalIgnoreCase)))
@@ -111,7 +109,7 @@ public sealed class WorkProfilesViewModel : ObservableObject
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
-    internal string? Describe(string skill) => CloudViewModel.SafeDescription(Path.Combine(_skillsRoot, skill));
+    internal string? Describe(string skill) => CloudViewModel.SafeDescription(ProfilesFolder.FolderOf(skill));
 
     /// <summary>Kliknięto „modele” w wierszu — okno otwiera edycję preferowanych modeli.</summary>
     public event EventHandler<WorkProfileRow>? EditModelsRequested;

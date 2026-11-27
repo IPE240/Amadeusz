@@ -25,8 +25,27 @@ namespace LokalneAI.Harness.Tools
     }
 
     /// <summary>Kieruje wywołania do różnych wykonawców według nazwy narzędzia.</summary>
-    public sealed class RoutingExecutor : IToolExecutor, IConfirmingExecutor
+    public sealed class RoutingExecutor : IToolExecutor, IConfirmingExecutor, IWorkingFolderProvider, IFolderAccess
     {
+        /// <summary>Dodaje folder do dozwolonych we wszystkich wykonawcach, które to umieją (każdy ma własną listę folderów).</summary>
+        public bool AllowFolder(string folder)
+        {
+            var any = false;
+            foreach (var target in _routes.Values.Concat(new[] { _fallback }).Where(t => t != null).Distinct().OfType<IFolderAccess>())
+            {
+                any |= target.AllowFolder(folder);
+            }
+
+            return any;
+        }
+
+        /// <summary>Folder ścieżek względnych wykonawcy, do którego trafi polecenie (null, gdy go nie podaje).</summary>
+        public string WorkingFolderFor(ToolCall call)
+        {
+            var target = call != null && _routes.TryGetValue(call.Name, out var executor) ? executor : _fallback;
+            return (target as IWorkingFolderProvider)?.WorkingFolderFor(call);
+        }
+
         private readonly Dictionary<string, IToolExecutor> _routes = new Dictionary<string, IToolExecutor>(StringComparer.Ordinal);
         private readonly IToolExecutor _fallback;
 
@@ -36,12 +55,34 @@ namespace LokalneAI.Harness.Tools
             _fallback = fallback;
         }
 
-        /// <summary>Kieruje narzędzie o tej nazwie do wykonawcy. Zwraca ten sam rozdzielacz, więc wywołania można łączyć.</summary>
+        /// <summary>
+        /// Kieruje narzędzie o tej nazwie do wykonawcy. Zwraca ten sam rozdzielacz, więc wywołania można łączyć.
+        /// Druga trasa dla tej samej nazwy zastępuje pierwszą — przy łączeniu profili użyj <see cref="RouteIfFree"/>.
+        /// </summary>
         public RoutingExecutor Route(string toolName, IToolExecutor executor)
         {
             _routes[toolName] = executor;
             return this;
         }
+
+        /// <summary>
+        /// Kieruje narzędzie do wykonawcy tylko, gdy ta nazwa nie ma jeszcze trasy; zwraca, czy trasę dodano. Przy kilku profilach
+        /// naraz (<see cref="Profiles.HarnessProfile.Combine"/>: przy tej samej nazwie wygrywa definicja z pierwszego profilu) wołaj
+        /// w kolejności profili — polecenie dostanie wtedy wykonawcę tego samego profilu, z którego jest jego definicja.
+        /// </summary>
+        public bool RouteIfFree(string toolName, IToolExecutor executor)
+        {
+            if (_routes.ContainsKey(toolName))
+            {
+                return false;
+            }
+
+            _routes[toolName] = executor;
+            return true;
+        }
+
+        /// <summary>Czy narzędzie o tej nazwie ma już własną trasę.</summary>
+        public bool HasRoute(string toolName) => toolName != null && _routes.ContainsKey(toolName);
 
         /// <inheritdoc/>
         public Task<ToolResult> ExecuteAsync(ToolCall call, CancellationToken cancellationToken)

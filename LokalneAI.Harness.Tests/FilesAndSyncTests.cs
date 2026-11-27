@@ -103,6 +103,11 @@ public sealed class KnowledgeSyncTests : IDisposable
         Assert.True(process.ExitCode == 0, "git " + args + ": " + error);
     }
 
+    /// <summary>
+    /// Kopiowanie z kopii repozytorium: tylko zmienione pliki, nic nie jest kasowane. Samo <c>git clone</c> działa już tylko dla
+    /// adresów https z GitHuba (audyt 2026-11-27), więc test bierze gotową kopię z dysku i pokazuje, że lokalna ścieżka jako
+    /// źródło jest odrzucana.
+    /// </summary>
     [Fact]
     public async Task Repozytorium_PobieraTylkoZmienioneINicNieKasuje()
     {
@@ -121,21 +126,35 @@ public sealed class KnowledgeSyncTests : IDisposable
             "{\"zrodla\":[{\"typ\":\"git\",\"repo\":" + System.Text.Json.JsonSerializer.Serialize(repo) + ",\"galaz\":\"main\",\"pliki\":[\"docs/*.md\"]}]}");
         var cache = Path.Combine(_work, "cache");
 
-        var first = await KnowledgeSync.SyncAsync(profile, cache);
-        var second = await KnowledgeSync.SyncAsync(profile, cache);
+        // Ścieżka z dysku to nie adres https z GitHuba: źródło pominięte, git nie jest uruchamiany.
+        var refused = await KnowledgeSync.SyncAsync(profile, cache);
+        Assert.Contains("github.com", Assert.Single(refused.Errors));
+        Assert.False(Directory.Exists(cache));
+
+        var source = new KnowledgeSource { Type = "git", Repo = "https://github.com/Firma/dokumentacja.git", Branch = "main" };
+        source.Files.Add("docs/*.md");
+        source.Files.Add("*.txt");
+        var target = Path.Combine(profile, "wiedza", "zrodla", "dokumentacja");
+        var first = new KnowledgeSyncResult();
+        KnowledgeSync.CopyFromClone(source, repo, target, first);
+        var second = new KnowledgeSyncResult();
+        KnowledgeSync.CopyFromClone(source, repo, target, second);
         File.WriteAllText(Path.Combine(repo, "docs", "kotwy.md"), "# Kotwy\nM24, 500 mm", Encoding.UTF8);
-        Git(repo, "-c user.email=t@t -c user.name=t commit -am zmiana");
-        var third = await KnowledgeSync.SyncAsync(profile, cache);
+        File.Delete(Path.Combine(repo, "inne.txt"));
+        var third = new KnowledgeSyncResult();
+        KnowledgeSync.CopyFromClone(source, repo, target, third);
 
         Assert.Empty(first.Errors);
-        Assert.Equal(1, first.Updated);
+        Assert.Equal(2, first.Updated);
         Assert.Equal(0, second.Updated);
-        Assert.Equal(1, second.Unchanged);
+        Assert.Equal(2, second.Unchanged);
         Assert.Equal(1, third.Updated);
         var synced = Path.Combine(profile, "wiedza", "zrodla", "dokumentacja", "docs", "kotwy.md");
         Assert.Contains("500 mm", File.ReadAllText(synced));
         Assert.True(File.Exists(Path.Combine(profile, "wiedza", "moja_notatka.md")));
-        Assert.False(File.Exists(Path.Combine(profile, "wiedza", "zrodla", "dokumentacja", "inne.txt")));
+        // Plik usunięty w źródle zostaje w wiedzy (nic nie jest kasowane), a folder .git kopii nie jest kopiowany.
+        Assert.True(File.Exists(Path.Combine(target, "inne.txt")));
+        Assert.False(Directory.Exists(Path.Combine(target, ".git")));
         Assert.NotNull(KnowledgeSync.LastSync(profile));
 
         // Pobrany plik trafia do wyszukiwarki profilu.

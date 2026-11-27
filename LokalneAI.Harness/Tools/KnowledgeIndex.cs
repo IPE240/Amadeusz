@@ -54,6 +54,44 @@ namespace LokalneAI.Harness.Tools
             return index;
         }
 
+        /// <summary>
+        /// Indeks z kilku folderów wiedzy naraz, np. folder profilu (tylko do odczytu) i folder użytkownika z jego notatkami
+        /// i wiedzą pobraną z repozytoriów. Zasady jak w <see cref="FromFolder"/> (<c>*.md</c>, <c>*.txt</c>, bez <c>CZYTAJ.md</c>);
+        /// plik o tej samej ścieżce względnej z późniejszego folderu zastępuje wcześniejszy (nowsza kopia zamiast dwóch takich samych
+        /// fragmentów). Brakujące foldery są pomijane.
+        /// </summary>
+        public static KnowledgeIndex FromFolders(IEnumerable<string> folders)
+        {
+            var index = new KnowledgeIndex();
+            foreach (var file in KnowledgeFiles(folders, "*.md", "*.txt"))
+            {
+                if (!string.Equals(Path.GetFileName(file.Key), ReadMeFile, StringComparison.OrdinalIgnoreCase))
+                {
+                    index.Add(file.Key, File.ReadAllText(file.Value, Encoding.UTF8));
+                }
+            }
+
+            return index;
+        }
+
+        /// <summary>
+        /// Pliki wiedzy z kilku folderów: ścieżka względna → pełna ścieżka, w kolejności ścieżek względnych; ta sama ścieżka
+        /// względna z późniejszego folderu wygrywa.
+        /// </summary>
+        internal static IEnumerable<KeyValuePair<string, string>> KnowledgeFiles(IEnumerable<string> folders, params string[] patterns)
+        {
+            var files = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var folder in (folders ?? Enumerable.Empty<string>()).Where(f => !string.IsNullOrWhiteSpace(f) && Directory.Exists(f)))
+            {
+                foreach (var file in patterns.SelectMany(p => Directory.GetFiles(folder, p, SearchOption.AllDirectories)))
+                {
+                    files[file.Substring(folder.Length).TrimStart('\\', '/')] = file;
+                }
+            }
+
+            return files;
+        }
+
         /// <summary>Dodaje dokument, dzieląc go na fragmenty po nagłówkach Markdown.</summary>
         public void Add(string source, string markdown)
         {

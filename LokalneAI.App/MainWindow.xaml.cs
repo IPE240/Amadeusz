@@ -29,7 +29,7 @@ public partial class MainWindow : Window
     {
         _tray ??= new TrayIcon(
             () => new TrayState(
-                _viewModel.IsBusy || CodeView.Panel.IsBusy || _viewModel.Network.QueueRunning > 0,
+                _viewModel.IsBusy || CodeView.Panel.IsBusy || Whiteboard.Answers.IsBusy || _viewModel.Network.QueueRunning > 0,
                 _viewModel.Temperature.Current,
                 _viewModel.Network.QueueWaiting),
             ShowFromTray,
@@ -72,16 +72,22 @@ public partial class MainWindow : Window
         {
             // Najpierw zakładka Code (kontrola bez klikania czeka tylko na InitializeAsync), potem Ollama i brama.
             CodeView.Attach(_viewModel.CreateHarnessContext);
+            Whiteboard.Attach(_viewModel.CreateHarnessContext, CodeView);
             _viewModel.TemperatureUpdated += (_, _) => TemperatureGraph.Show(_viewModel.Temperature);
             _viewModel.StartTemperature();
             await _viewModel.InitializeAsync();
             CodeView.RefreshModelText();
+            Whiteboard.RefreshStatus();
             if (IsActive)
             {
                 QuestionBox.Focus();
             }
         };
-        _viewModel.ComputeTargetChanged += (_, _) => CodeView.RefreshModelText();
+        _viewModel.ComputeTargetChanged += (_, _) =>
+        {
+            CodeView.RefreshModelText();
+            Whiteboard.RefreshStatus();
+        };
         ChatSidebar.Attach(_viewModel);
         _viewModel.Credentials.Changed += (_, _) =>
         {
@@ -89,6 +95,8 @@ public partial class MainWindow : Window
             CodeView.RebuildSession();
         };
         CodeView.CredentialsRequested += (_, _) => OpenSettingsSection(SectionCredentials);
+        _viewModel.Network.SharingStopped += (_, reason) => _tray?.ShowBalloon("Udostępnianie wyłączone", reason);
+        _viewModel.OllamaNoticeRequested += (_, notice) => _viewModel.ApplyOllamaChoice(notice, OllamaUpdateDialog.Show(IsVisible ? this : null, notice));
         _viewModel.WorkProfiles.Changed += (_, _) => CodeView.ReloadWorkProfiles();
         _viewModel.Skills.Changed += (_, _) => CodeView.RebuildSession(); // nowa wiedza albo źródła — następne polecenie z nowym indeksem
         CodeView.WorkProfilesChanged += (_, _) => _viewModel.WorkProfiles.Reload();
@@ -108,11 +116,19 @@ public partial class MainWindow : Window
             CodeView.RefreshModelText();
             CodeView.RebuildSession();
         };
+        _viewModel.ShowTokensChanged += (_, _) => CodeView.ApplyShowTokens();
+        _viewModel.ShowStepsChanged += (_, _) => CodeView.ApplyShowSteps();
+        CodeView.ShowStepsChanged += (_, _) => _viewModel.RefreshShowSteps();
+        _viewModel.Agents.Changed += (_, _) => CodeView.RebuildSession(); // inna lista komputerów podagentów — następne polecenie z nowym gospodarzem
         Tabs.SelectionChanged += (_, e) =>
         {
             if (e.OriginalSource == Tabs && Tabs.SelectedItem == CodeTab && IsLoaded)
             {
                 CodeView.RefreshModelText();
+            }
+            else if (e.OriginalSource == Tabs && Tabs.SelectedItem == WhiteboardTab && IsLoaded)
+            {
+                Whiteboard.RefreshStatus(); // model i umiejętności z Code mogły się zmienić
             }
         };
         Closing += (_, e) =>
@@ -134,6 +150,7 @@ public partial class MainWindow : Window
 
             CodeView.SaveChoices();
             CodeView.Shutdown();
+            Whiteboard.Shutdown();
             _viewModel.OnClosing();
             _tray?.Dispose();
             _tray = null;
@@ -146,6 +163,57 @@ public partial class MainWindow : Window
         if (e.NewValue is false && sender is FrameworkElement { DataContext: CredentialRow row })
         {
             _viewModel.Credentials.Commit(row);
+        }
+    }
+
+    /// <summary>Ustawienia → Udostępnianie → „Zapisz hasło”: hasło gości tego komputera do Menedżera poświadczeń.</summary>
+    private async void SaveGuestPassword_Click(object sender, RoutedEventArgs e)
+    {
+        if (GuestPasswordBox.Password.Length == 0)
+        {
+            MessageBox.Show(this, "Wpisz hasło dla gości (co najmniej 8 znaków).", "Hasło dla gości", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var error = await _viewModel.Network.SaveGuestPasswordAsync(GuestPasswordBox.Password);
+        if (error is null)
+        {
+            GuestPasswordBox.Clear();
+        }
+        else
+        {
+            MessageBox.Show(this, error, "Hasło dla gości", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    /// <summary>
+    /// „Wylosuj hasło”: mocne, czytelne hasło gościa trafia do pola i jest pokazane raz do skopiowania (żeby przekazać je kolegom).
+    /// Zapisuje dopiero „Zapisz hasło” — samo wylosowanie niczego nie zmienia.
+    /// </summary>
+    private void GenerateGuestPassword_Click(object sender, RoutedEventArgs e)
+    {
+        var password = NetworkViewModel.GenerateGuestPassword();
+        GuestPasswordBox.Password = password;
+        TextPrompt.ShowSecret(this, "Hasło dla gości",
+            "Wylosowane hasło jest już w polu. Skopiuj je i przekaż tym, którzy mają liczyć na tym komputerze (wpisują je u siebie: "
+            + "Ustawienia → Menedżer poświadczeń, typ „Amadeusz”, adres = " + Environment.MachineName + "). Okno pokazuje je tylko raz; "
+            + "po zamknięciu kliknij „Zapisz hasło”.",
+            password);
+    }
+
+    /// <summary>„Usuń hasło”: bez hasła brama nie wpuszcza nikogo, więc udostępnianie też się wyłącza.</summary>
+    private async void RemoveGuestPassword_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_viewModel.Network.HasGuestPassword)
+        {
+            return;
+        }
+
+        var answer = MessageBox.Show(this, "Usunąć hasło dla gości? Udostępnianie innym komputerom wyłączy się.", "Hasło dla gości",
+            MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
+        if (answer == MessageBoxResult.Yes && await _viewModel.Network.SaveGuestPasswordAsync("") is { } error)
+        {
+            MessageBox.Show(this, error, "Hasło dla gości", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
@@ -217,16 +285,25 @@ public partial class MainWindow : Window
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
 
-    /// <summary>Wybiera zakładkę: „czat”, „code” albo „ustawienia” (kontrola bez klikania).</summary>
+    /// <summary>Wybiera zakładkę: „czat”, „code”, „whiteboard” albo „ustawienia” (kontrola bez klikania).</summary>
     internal void SelectTab(string? name)
     {
         Tabs.SelectedItem = (name ?? "").ToLowerInvariant() switch
         {
             "code" => CodeTab,
-            "ustawienia" => SettingsTab,
+            "whiteboard" or "tablica" => WhiteboardTab,
+            "ustawienia" or "kolejka" => SettingsTab,
             _ => ChatTab,
         };
         Tabs.UpdateLayout();
+        if (string.Equals(name, "kolejka", StringComparison.OrdinalIgnoreCase))
+        {
+            // Kontrola liczników tokenów: sekcja „Kolejka” rozwinięta i widoczna na zrzucie.
+            SectionQueue.IsExpanded = true;
+            Tabs.UpdateLayout();
+            SectionQueue.BringIntoView();
+            Tabs.UpdateLayout();
+        }
     }
 
     /// <summary>Kontrola bez klikania: rozwija listę modeli i zapisuje ją do PNG (lista jest w osobnym okienku, poza zrzutem okna).</summary>
@@ -267,31 +344,30 @@ public partial class MainWindow : Window
     /// </summary>
     private async void QuestionBox_Pasting(object sender, DataObjectPastingEventArgs e)
     {
-        if (!_viewModel.Ocr.OnPaste || !e.DataObject.GetDataPresent(DataFormats.Bitmap) || e.DataObject.GetDataPresent(DataFormats.UnicodeText))
+        // Model, który widzi obrazy, dostaje obrazek razem z pytaniem (OCR + interpretacja obrazu); inny — sam tekst z OCR.
+        var forModel = _viewModel.SelectedModel?.SeesImages == true;
+        if ((!_viewModel.Ocr.OnPaste && !forModel) || !LokalneAI.Harness.Wpf.ClipboardImages.IsImage(e.DataObject))
         {
             return;
         }
 
         e.CancelCommand();
-        byte[] png;
-        try
+        var png = LokalneAI.Harness.Wpf.ClipboardImages.ReadPng();
+        if (png == null)
         {
-            var image = Clipboard.GetImage();
-            if (image == null)
+            _viewModel.ShowStatus("Nie udało się odczytać obrazka ze schowka.");
+            return;
+        }
+
+        if (forModel)
+        {
+            _viewModel.PendingImages.Add(new LokalneAI.Harness.Wpf.PendingImage(
+                LokalneAI.Harness.Wpf.ClipboardImages.Shrink(png), "obraz " + (_viewModel.PendingImages.Count + 1)));
+            if (!_viewModel.Ocr.OnPaste)
             {
+                _viewModel.ShowStatus("Obrazek pójdzie do modelu z pytaniem (model widzi obrazy) — dopisz, o co chodzi.");
                 return;
             }
-
-            var encoder = new PngBitmapEncoder();
-            encoder.Frames.Add(BitmapFrame.Create(image));
-            using var stream = new MemoryStream();
-            encoder.Save(stream);
-            png = stream.ToArray();
-        }
-        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException || ex is NotSupportedException || ex is InvalidOperationException)
-        {
-            _viewModel.ShowStatus("Nie udało się odczytać obrazka ze schowka: " + ex.Message);
-            return;
         }
 
         var caret = QuestionBox.CaretIndex;
@@ -305,12 +381,22 @@ public partial class MainWindow : Window
             _viewModel.Question = current.Substring(0, caret) + text + current.Substring(caret);
             QuestionBox.CaretIndex = caret + text.Length;
             var firstLine = text.Split('\n').FirstOrDefault(l => l.Trim().Length > 0) ?? "";
-            _viewModel.ShowStatus(firstLine.Trim('[', ']') + " — tekst jest w polu pytania, dopisz, o co chodzi.");
+            _viewModel.ShowStatus(firstLine.Trim('[', ']') + (forModel
+                ? " — tekst jest w polu pytania, a obraz pójdzie do modelu (widzi obrazy); dopisz, o co chodzi."
+                : " — tekst jest w polu pytania, dopisz, o co chodzi."));
         }
         finally
         {
             QuestionBox.IsEnabled = true;
             QuestionBox.Focus();
+        }
+    }
+
+    private void RemovePendingImage_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is LokalneAI.Harness.Wpf.PendingImage image)
+        {
+            _viewModel.PendingImages.Remove(image);
         }
     }
 

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading;
 
 namespace LokalneAI.Harness.Office
 {
@@ -20,13 +21,31 @@ namespace LokalneAI.Harness.Office
     /// </summary>
     internal sealed class OfficeHost : IDisposable
     {
+        /// <summary>
+        /// <c>msoAutomationSecurityForceDisable</c>: makra wyłączone w każdym pliku otwieranym przez automatyzację, bez pytania.
+        /// Bez tego Office sterowany z zewnątrz ma <c>msoAutomationSecurityLow</c> (makra włączone, Centrum zaufania pominięte).
+        /// </summary>
+        internal const int AutomationSecurityForceDisable = 3;
+
+        /// <summary>Rozszerzenia plików Office’a, które mogą nieść makra VBA (zestaw makr, szablon, dodatek, format binarny 97–2003).</summary>
+        private static readonly HashSet<string> MacroExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ".docm", ".dotm", ".doc", ".dot",
+            ".xlsm", ".xltm", ".xlsb", ".xls", ".xlt", ".xla", ".xlam",
+            ".pptm", ".potm", ".ppsm", ".ppt", ".pps", ".ppam",
+        };
+
+        /// <summary>Początek pliku złożonego OLE (format binarny Office’a 97–2003: <c>.doc</c>, <c>.xls</c>, <c>.ppt</c>).</summary>
+        private static readonly byte[] OleSignature = { 0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1 };
+
         private readonly List<object> _owned = new List<object>();
         private object _previousDisplayAlerts;
 
         /// <summary>Po <see cref="Finish"/> z pokazaniem dokumentu: <see cref="Dispose"/> nie zamyka programu.</summary>
         private bool _keptOpen;
 
-        private OfficeHost(OfficeKind kind, object app, bool created)
+        /// <summary>Konstruktor dla <see cref="Start"/>; testy podają tu udawany obiekt <c>Application</c> (bez Office’a).</summary>
+        internal OfficeHost(OfficeKind kind, object app, bool created)
         {
             Kind = kind;
             App = app;
@@ -50,6 +69,9 @@ namespace LokalneAI.Harness.Office
 
         /// <summary>Pełna ścieżka otwartego dokumentu.</summary>
         public string Path { get; private set; }
+
+        /// <summary>Dla testów: wołane w <see cref="Open"/> tuż przed otwarciem pliku, już z wyłączonymi makrami.</summary>
+        internal Action<OfficeHost> BeforeOpen { get; set; }
 
         /// <summary>ProgID programu.</summary>
         public static string ProgId(OfficeKind kind)
@@ -132,6 +154,8 @@ namespace LokalneAI.Harness.Office
         /// <summary>
         /// Otwiera dokument (albo bierze już otwarty). <paramref name="readOnly"/> = tylko czytanie; <paramref name="visible"/> = z oknem
         /// (Word: parametr <c>Visible</c>, PowerPoint: <c>WithWindow</c>; Excel pokazuje okno zawsze, gdy program jest widoczny).
+        /// Makra z otwieranego pliku się nie uruchamiają (<see cref="DisableMacros"/>); dokument już otwarty u użytkownika
+        /// bierzemy taki, jaki jest.
         /// </summary>
         public object Open(string path, bool readOnly, bool visible)
         {
@@ -146,26 +170,215 @@ namespace LokalneAI.Harness.Office
 
             var collection = Collection();
             object document;
+            using (OpenGate.Enter(Kind))
+            {
+                var saved = new MacroSettings();
+                try
+                {
+                    DisableMacros(path, saved);
+                    BeforeOpen?.Invoke(this);
+                    document = OpenFile(collection, path, readOnly, visible);
+                }
+                finally
+                {
+                    RestoreMacros(saved);
+                }
+            }
+
+            Document = Track(document);
+            return document;
+        }
+
+        /// <summary>Samo <c>Open</c> w kolekcji dokumentów programu.</summary>
+        private object OpenFile(object collection, string path, bool readOnly, bool visible)
+        {
             var missing = Type.Missing;
             switch (Kind)
             {
                 case OfficeKind.Word:
                     // Open(FileName, ConfirmConversions, ReadOnly, AddToRecentFiles, PasswordDocument, PasswordTemplate, Revert,
                     //      WritePasswordDocument, WritePasswordTemplate, Format, Encoding, Visible)
-                    document = Com.Call(collection, "Open", path, false, readOnly, false, missing, missing, false, missing, missing, missing, missing, visible);
-                    break;
+                    return Com.Call(collection, "Open", path, false, readOnly, false, missing, missing, false, missing, missing, missing, missing, visible);
                 case OfficeKind.Excel:
-                    // Open(FileName, UpdateLinks, ReadOnly)
-                    document = Com.Call(collection, "Open", path, 0, readOnly);
-                    break;
+                    // Open(FileName, UpdateLinks, ReadOnly) — UpdateLinks = 0: bez odświeżania łączy do innych plików
+                    return Com.Call(collection, "Open", path, 0, readOnly);
                 default:
                     // Open(FileName, ReadOnly, Untitled, WithWindow) — msoTrue = -1, msoFalse = 0
-                    document = Com.Call(collection, "Open", path, readOnly ? -1 : 0, 0, visible ? -1 : 0);
-                    break;
+                    return Com.Call(collection, "Open", path, readOnly ? -1 : 0, 0, visible ? -1 : 0);
+            }
+        }
+
+        /// <summary>
+        /// Jedno otwieranie naraz w danym programie dla wszystkich procesów Amadeusza w tej sesji Windows (nazwany mutex).
+        /// <c>AutomationSecurity</c> jest ustawieniem całego programu: bez tego dwa równoległe polecenia (sesje, podagenci)
+        /// przeplatają zapamiętanie i przywrócenie — jedno przywraca Low, gdy drugie jest w środku <c>Open</c> (makra by ruszyły),
+        /// albo zapamiętuje cudze 3 i zostawia je użytkownikowi na stałe.
+        /// </summary>
+        private sealed class OpenGate : IDisposable
+        {
+            private static readonly TimeSpan Wait = TimeSpan.FromSeconds(60);
+            private readonly Mutex _mutex;
+
+            private OpenGate(Mutex mutex)
+            {
+                _mutex = mutex;
             }
 
-            Document = Track(document);
-            return document;
+            public static OpenGate Enter(OfficeKind kind)
+            {
+                var mutex = new Mutex(false, @"Local\LokalneAI.Office.Open." + kind);
+                bool acquired;
+                try
+                {
+                    acquired = mutex.WaitOne(Wait);
+                }
+                catch (AbandonedMutexException)
+                {
+                    acquired = true; // poprzedni właściciel skończył się bez zwolnienia — mutex jest teraz nasz
+                }
+
+                if (!acquired)
+                {
+                    mutex.Dispose();
+                    throw new OfficeException("BŁĄD: " + Name(kind) + " od " + (int)Wait.TotalSeconds
+                        + " s otwiera plik dla innego polecenia (może czeka na okno dialogowe) — spróbuj ponownie za chwilę.");
+                }
+
+                return new OpenGate(mutex);
+            }
+
+            public void Dispose()
+            {
+                _mutex.ReleaseMutex();
+                _mutex.Dispose();
+            }
+        }
+
+        /// <summary>Ustawienia programu sprzed <see cref="DisableMacros"/>, przywracane przez <see cref="RestoreMacros"/>.</summary>
+        private sealed class MacroSettings
+        {
+            public object AutomationSecurity;
+            public bool AutomationSecurityChanged;
+            public object EnableEvents;
+            public bool EnableEventsChanged;
+        }
+
+        /// <summary>
+        /// Na czas jednego <c>Open</c>: <c>AutomationSecurity</c> = <see cref="AutomationSecurityForceDisable"/> (Word, Excel,
+        /// PowerPoint; obejmuje też <c>AutoOpen</c>/<c>Document_Open</c> Worda i <c>Workbook_Open</c> Excela), a w Excelu dodatkowo
+        /// <c>EnableEvents</c> = false (zdarzenia dodatków użytkownika przy otwieraniu). Makra pozostają wyłączone w tym dokumencie
+        /// do jego zamknięcia, także po przywróceniu ustawień. Gdy programu nie da się przestawić, plik mogący nieść makra
+        /// (<see cref="CanCarryMacros"/>) jest odrzucany, a inne otwierają się normalnie.
+        /// </summary>
+        private void DisableMacros(string path, MacroSettings saved)
+        {
+            var forced = false;
+            try
+            {
+                saved.AutomationSecurity = Com.Get(App, "AutomationSecurity");
+                Com.Set(App, "AutomationSecurity", AutomationSecurityForceDisable);
+                saved.AutomationSecurityChanged = true;
+                forced = Com.Int(App, "AutomationSecurity") == AutomationSecurityForceDisable; // np. zasada grupy mogła zignorować zmianę
+            }
+            catch (Exception e) when (e is OfficeException || e is FormatException || e is InvalidCastException)
+            {
+                forced = false;
+            }
+
+            if (!forced && CanCarryMacros(path))
+            {
+                throw new OfficeException("BŁĄD: " + Name(Kind) + " nie pozwolił wyłączyć makr (AutomationSecurity), a plik "
+                    + System.IO.Path.GetFileName(path) + " może je zawierać — nie otwieram go, żeby makra z pliku się nie uruchomiły. "
+                    + "Pliki bez makr (np. .docx, .xlsx, .pptx) otwierają się normalnie.");
+            }
+
+            if (Kind == OfficeKind.Excel)
+            {
+                try
+                {
+                    saved.EnableEvents = Com.Get(App, "EnableEvents");
+                    Com.Set(App, "EnableEvents", false);
+                    saved.EnableEventsChanged = true;
+                }
+                catch (OfficeException)
+                {
+                    // Tylko dodatkowe zabezpieczenie — makra pliku wyłącza AutomationSecurity.
+                }
+            }
+        }
+
+        /// <summary>Przywraca ustawienia sprzed <see cref="DisableMacros"/> (w odwrotnej kolejności); błędy pomija, żeby nie zasłonić błędu z <c>Open</c>.</summary>
+        private void RestoreMacros(MacroSettings saved)
+        {
+            if (saved.EnableEventsChanged)
+            {
+                try
+                {
+                    Com.Set(App, "EnableEvents", saved.EnableEvents);
+                }
+                catch (OfficeException)
+                {
+                    // Program zamknięty albo nie odpowiada.
+                }
+            }
+
+            if (saved.AutomationSecurityChanged)
+            {
+                try
+                {
+                    Com.Set(App, "AutomationSecurity", saved.AutomationSecurity);
+                }
+                catch (OfficeException)
+                {
+                    // Program zamknięty albo nie odpowiada — zostaje bezpieczniejsze ustawienie.
+                }
+            }
+        }
+
+        /// <summary>
+        /// Czy plik może nieść makra: rozszerzenie z <see cref="MacroExtensions"/> albo zawartość w formacie binarnym 97–2003
+        /// (plik złożony OLE) pod innym rozszerzeniem — Office otwiera po zawartości. Pliku, którego nie da się przeczytać, nie
+        /// uznajemy za bezpieczny.
+        /// </summary>
+        internal static bool CanCarryMacros(string path)
+        {
+            if (MacroExtensions.Contains(System.IO.Path.GetExtension(path ?? "")))
+            {
+                return true;
+            }
+
+            try
+            {
+                using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                {
+                    var head = new byte[OleSignature.Length];
+                    var read = 0;
+                    while (read < head.Length)
+                    {
+                        var n = stream.Read(head, read, head.Length - read);
+                        if (n == 0)
+                        {
+                            return false; // krótszy niż nagłówek OLE
+                        }
+
+                        read += n;
+                    }
+
+                    for (var i = 0; i < head.Length; i++)
+                    {
+                        if (head[i] != OleSignature[i])
+                        {
+                            return false;
+                        }
+                    }
+
+                    return true;
+                }
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException || e is ArgumentException || e is NotSupportedException)
+            {
+                return true;
+            }
         }
 
         /// <summary>Nowy pusty dokument zapisany od razu pod tą ścieżką (folder musi istnieć).</summary>

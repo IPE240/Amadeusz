@@ -16,10 +16,9 @@ public sealed class CloudViewModel : ObservableObject
 {
     public CloudViewModel(AppSettings settings, CloudKeyStore keys, Action modelsChanged, Action save)
     {
-        var profilesRoot = ProfilesFolder.Find();
         foreach (var provider in CloudProvider.All)
         {
-            var row = new CloudProviderRow(provider, settings, keys, modelsChanged, save, AllowedIn(profilesRoot, provider));
+            var row = new CloudProviderRow(provider, settings, keys, modelsChanged, save, AllowedIn(provider));
             row.PropertyChanged += (_, e) =>
             {
                 if (e.PropertyName is nameof(CloudProviderRow.HasKey) or nameof(CloudProviderRow.AddedCount))
@@ -48,9 +47,10 @@ public sealed class CloudViewModel : ObservableObject
         {
             return HarnessProfile.LoadSettings(folder);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException
+            or InvalidOperationException or ArgumentException or KeyNotFoundException)
         {
-            return null;
+            return null; // także pole złego typu w profil.json — uszkodzona umiejętność nie zatrzymuje startu programu
         }
     }
 
@@ -60,21 +60,22 @@ public sealed class CloudViewModel : ObservableObject
         try
         {
             using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, "profil.json")));
-            return document.RootElement.TryGetProperty("opis", out var opis) && opis.ValueKind == System.Text.Json.JsonValueKind.String ? opis.GetString() : null;
+            return document.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object
+                && document.RootElement.TryGetProperty("opis", out var opis) && opis.ValueKind == System.Text.Json.JsonValueKind.String ? opis.GetString() : null;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException or ArgumentException)
         {
             return null;
         }
     }
 
     /// <summary>Profile zakładki Code, które dopuszczają dostawcę (pole „chmura” w profil.json).</summary>
-    private static string AllowedIn(string root, CloudProvider provider)
+    private static string AllowedIn(CloudProvider provider)
     {
-        var allowed = ProfilesFolder.List(root)
-            .Where(name => SafeSettings(Path.Combine(root, name))?.AllowsCloud(provider.Id) == true)
+        var allowed = ProfilesFolder.List()
+            .Where(name => SafeSettings(ProfilesFolder.FolderOf(name))?.AllowsCloud(provider.Id) == true)
             .ToList();
-        var denied = ProfilesFolder.List(root).Except(allowed).ToList();
+        var denied = ProfilesFolder.List().Except(allowed).ToList();
         return "Zakładka Code: " + (allowed.Count == 0 ? "żadna umiejętność" : "umiejętności " + string.Join(", ", allowed))
             + (denied.Count == 0 ? "" : " (nie: " + string.Join(", ", denied) + ")") + ". Czat: tak.";
     }

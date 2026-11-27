@@ -33,6 +33,13 @@ internal static class AutoTest
                 return;
             }
 
+            if (options.Tab is "whiteboard" or "tablica")
+            {
+                exitCode = await RunWhiteboardAsync(window, options, outputDir);
+                Application.Current.Shutdown(exitCode);
+                return;
+            }
+
             if (options.AutoTestQuestion == "#ikona")
             {
                 TrayIcon.SavePreview(Path.Combine(outputDir, "ikona.png")); // podgląd ikony w zasobniku
@@ -77,6 +84,14 @@ internal static class AutoTest
                 gdzie = viewModel.Network.RemoteDescription,
                 baner = viewModel.BannerText,
                 status = viewModel.StatusText,
+                // Umiejętności z pochodzeniem i wynik policjanta od gita (w kontroli bez okienka — znalezisko jest tutaj).
+                umiejetnosci = ProfilesFolder.Entries().Select(s => s.Name + (s.IsOwn ? " (własna)" : "")).ToList(),
+                policjant = new
+                {
+                    znaleziska = ProfilesFolder.Police.Findings,
+                    wylaczone = ProfilesFolder.Police.BlockedSkills,
+                    uwagi = ProfilesFolder.WarningText(),
+                },
             };
             File.WriteAllText(
                 Path.Combine(outputDir, "wynik.json"),
@@ -175,11 +190,17 @@ internal static class AutoTest
         var resume = commands.Remove("#wznow");
         var inlineConsent = commands.Remove("#zgoda"); // pytanie o zgodę w rozmowie: zrzut, potem klik „Tak”
         var skillsList = commands.Remove("#lista");
+        if (commands.Remove("#tokeny"))
+        {
+            // „Pokaż tokeny i czasy” (Ustawienia → Czat) tylko w tej kontroli — w autoteście ustawienia się nie zapisują.
+            viewModel.ShowTokens = true;
+        }
+
         view.ConfigureForTest(options.Harness!, roots, options.HarnessConnection, options.HarnessPerson, options.HarnessConversations, resume);
         if (commands.Remove("#zrodla"))
         {
             // Zrzut okna „Źródła wiedzy” wybranego profilu (bez zapisu).
-            var sources = new SourcesWindow(options.Harness!, Path.Combine(context.ProfilesRoot, options.Harness!), Path.GetTempPath())
+            var sources = new SourcesWindow(options.Harness!)
             {
                 ShowActivated = false,
                 ShowInTaskbar = false,
@@ -218,13 +239,79 @@ internal static class AutoTest
         await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
         await Task.Delay(300);
         window.SavePng(Path.Combine(outputDir, "harness.png"));
-        var entries = view.Panel.Entries.Select(e => new { rodzaj = e.Kind.ToString(), tekst = e.Text, szczegoly = e.Detail, ok = e.Success }).ToList();
+        var entries = view.Panel.Entries.Select(e => new { rodzaj = e.Kind.ToString(), tekst = e.Text, szczegoly = e.Detail, ok = e.Success, metryki = e.Metrics }).ToList();
         File.WriteAllText(Path.Combine(outputDir, "harness.json"), JsonSerializer.Serialize(new
         {
             profil = view.ProfileName,
+            policjant = ProfilesFolder.Police.Findings,
             liczy = context.ComputeWhere,
             kontekst = view.Panel.Session?.Context?.ToString(),
             rozmowa = view.CurrentConversationPath,
+            wpisy = entries,
+        }, new JsonSerializerOptions { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
+        return entries.Any(e => e.rodzaj == "Error") ? 1 : 0;
+    }
+
+    /// <summary>
+    /// Kontrola zakładki Whiteboard (<c>--zakladka whiteboard</c>): <c>#demo</c> kładzie przykładowy szkic (belka, podpory,
+    /// siła, teksty), <c>#obraz:plik.png</c> wkleja obraz z pliku, <c>#capture</c> sprawdza Capture (ramka 360×240 w lewym
+    /// górnym rogu ekranu na chwilę, zrzut na tablicę); reszta poleceń idzie przez „Zatwierdź”. Wynik: whiteboard.png
+    /// (okno), tablica.png (tablica jak dla modelu) i whiteboard.json (opis tablicy, rysunki Amadeusza, wpisy).
+    /// </summary>
+    private static async Task<int> RunWhiteboardAsync(MainWindow window, StartupOptions options, string outputDir)
+    {
+        var board = window.Whiteboard;
+        window.SelectTab("whiteboard");
+        window.CodeView.AutoConfirm = true; // zgody (gdy sesja ma umiejętności z Code) zatwierdza kontrola
+        await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+        var commands = (options.AutoTestQuestion ?? "").Split(new[] { "||" }, StringSplitOptions.RemoveEmptyEntries).Select(c => c.Trim()).Where(c => c != "-").ToList();
+        foreach (var command in commands)
+        {
+            if (command == "#demo")
+            {
+                board.LoadDemoForTest(null);
+            }
+            else if (command.StartsWith("#obraz:", StringComparison.Ordinal))
+            {
+                board.LoadDemoForTest(null);
+                board.AddImage(File.ReadAllBytes(command["#obraz:".Length..].Trim()), new Point(700, 40), false, Path.GetFileName(command["#obraz:".Length..].Trim()));
+            }
+            else if (command == "#capture")
+            {
+                await board.CaptureAsync(async capture =>
+                {
+                    capture.Left = 0;
+                    capture.Top = 0;
+                    capture.Width = 360;
+                    capture.Height = 240;
+                    await Task.Delay(700);
+                    // Zrzut ramki w trakcie (jak widzi ją użytkownik): ramka, podpowiedź i przyciski nad tym, co jest pod spodem.
+                    var corner = capture.PointToScreen(new Point(0, 0));
+                    var far = capture.PointToScreen(new Point(capture.ActualWidth, capture.ActualHeight));
+                    var frame = ScreenCapture.Png(new Int32Rect((int)corner.X, (int)corner.Y, (int)(far.X - corner.X), (int)(far.Y - corner.Y)));
+                    if (frame is not null)
+                    {
+                        File.WriteAllBytes(Path.Combine(outputDir, "capture.png"), frame);
+                    }
+
+                    await capture.ConfirmAsync();
+                });
+            }
+            else
+            {
+                await board.SubmitAsync(command);
+            }
+        }
+
+        await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+        await Task.Delay(300);
+        window.SavePng(Path.Combine(outputDir, "whiteboard.png"));
+        File.WriteAllBytes(Path.Combine(outputDir, "tablica.png"), board.RenderBoardPng());
+        var entries = board.Answers.Entries.Select(e => new { rodzaj = e.Kind.ToString(), tekst = e.Text, szczegoly = e.Detail, ok = e.Success }).ToList();
+        File.WriteAllText(Path.Combine(outputDir, "whiteboard.json"), JsonSerializer.Serialize(new
+        {
+            opis = board.DescribeForTest(),
+            rysunkiAmadeusza = board.ModelItemsForTest.Select(i => LokalneAI.Harness.Whiteboard.WhiteboardExecutor.KindName(i.Kind) + " " + i.X + "," + i.Y + " " + i.X2 + "," + i.Y2 + (i.Text is null ? "" : " „" + i.Text + "”")).ToList(),
             wpisy = entries,
         }, new JsonSerializerOptions { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
         return entries.Any(e => e.rodzaj == "Error") ? 1 : 0;
@@ -247,7 +334,7 @@ internal static class AutoTest
             await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
             await Task.Delay(300);
             window.SavePng(screenshot);
-            var yes = FindButton(view.Panel, "Tak, wykonaj");
+            var yes = FindButton(view.Panel, "Tak, wykonaj") ?? FindButton(view.Panel, "Tak, włącz i ponów"); // zgoda na polecenie albo na brakującą umiejętność
             if (yes is not null)
             {
                 ((System.Windows.Automation.Provider.IInvokeProvider)new System.Windows.Automation.Peers.ButtonAutomationPeer(yes)

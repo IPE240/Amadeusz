@@ -2,7 +2,7 @@
 
   <!--
     OCR i PDF dla umiejętności „ocr” i „office”: Tesseract 5 (Apache 2.0) rozpoznaje tekst skryptem, bez modelu językowego;
-    PDFium (Docnet.Core, Apache 2.0/BSD) renderuje strony PDF do obrazów i czyta warstwę tekstową;
+    PDFium (powiązania z Docnet.Core, MIT; pdfium.dll z bblanchon.PDFium.Win32, Apache 2.0/BSD) renderuje strony PDF do obrazów i czyta warstwę tekstową;
     PDFsharp 6.1 (MIT) scala, wycina i obraca strony. Osobno od rdzenia: ciągnie natywne dll (tesseract50, leptonica, pdfium).
     Dane języków Tesseracta (pol, eng, osd) nie są w repozytorium — OcrLanguages pobiera je do %LOCALAPPDATA%\LokalneAI\tessdata.
   -->
@@ -19,9 +19,14 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Tesseract 5.2.0: netstandard2.0 + natywne x64/x86 (tesseract50.dll, leptonica); Docnet.Core 2.6.0: pdfium.dll w runtimes\win-x64 -->
+    <!-- Tesseract 5.2.0: netstandard2.0 + natywne x64/x86 (tesseract50.dll, leptonica). -->
     <PackageReference Include="Tesseract" Version="5.2.0" />
-    <PackageReference Include="Docnet.Core" Version="2.6.0" />
+    <!-- Docnet.Core 2.6.0 (ostatnia stabilna; 2.7.0-alpha.1 ma ten sam PDFium): tylko zestaw .NET z powiązaniami FPDF_*.
+         Jego pdfium.dll (PDFium 110.0.5445 z przełomu 2022/2023) jest wyłączony — native i build nie trafiają do żadnego wyjścia. -->
+    <PackageReference Include="Docnet.Core" Version="2.6.0" ExcludeAssets="native;build" />
+    <!-- Aktualny PDFium (bblanchon/pdfium-binaries, Apache 2.0) — paczka służy tylko jako źródło pliku: bez zasobów i bez
+         przechodzenia dalej, bo jej runtimes\win-*\native i targets dla .NET Framework dałyby kilka kopii pdfium.dll (x86, x64, arm64). -->
+    <PackageReference Include="bblanchon.PDFium.Win32" Version="160.0.8179" ExcludeAssets="all" PrivateAssets="all" GeneratePathProperty="true" />
     <!-- 6.5.0 sprawdza licencję (PdfSharpLicenseException); 6.1.1 to ostatnia czysta MIT bez tej kontroli. -->
     <PackageReference Include="PDFsharp" Version="6.1.1" />
   </ItemGroup>
@@ -30,12 +35,21 @@
     <ProjectReference Include="..\LokalneAI.Harness\LokalneAI.Harness.csproj" />
   </ItemGroup>
 
-  <!-- pdfium.dll: na .NET 10 ładuje się z runtimes\win-x64\native (deps.json), ale na .NET Framework 4.8 gospodarz dostaje go tylko
-       z własnego folderu. Kopia obok dll trafia też do programów, które odwołują się do tego projektu (elementy None z kopiowaniem
-       przechodzą przez ProjectReference). -->
-  <ItemGroup Condition="Exists('$(NuGetPackageRoot)docnet.core\2.6.0\runtimes\win-x64\native\pdfium.dll')">
-    <None Include="$(NuGetPackageRoot)docnet.core\2.6.0\runtimes\win-x64\native\pdfium.dll" Link="pdfium.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  <!-- Jedyny pdfium.dll (x64) leży obok dll — tak samo na .NET 10 (folder programu jest na liście szukania bibliotek natywnych),
+       na .NET Framework 4.8 i w Amadeusz.exe (PublishSingleFile z IncludeNativeLibrariesForSelfExtract pakuje go jako bibliotekę natywną).
+       Kopia trafia też do programów, które odwołują się do tego projektu (elementy None z kopiowaniem przechodzą przez ProjectReference). -->
+  <PropertyGroup>
+    <PdfiumDll>$(Pkgbblanchon_PDFium_Win32)\runtimes\win-x64\native\pdfium.dll</PdfiumDll>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="$(PdfiumDll)" Link="pdfium.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <None Include="LICENCJE\PDFium.txt" Link="LICENCJE\PDFium.txt" CopyToOutputDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>
+
+  <Target Name="SprawdzPdfium" BeforeTargets="BeforeBuild" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Error Condition="!Exists('$(PdfiumDll)')" Text="Brak pdfium.dll z paczki bblanchon.PDFium.Win32 ($(PdfiumDll)) — uruchom dotnet restore." />
+  </Target>
 
   <ItemGroup>
     <InternalsVisibleTo Include="LokalneAI.Harness.Tests" />

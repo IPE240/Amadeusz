@@ -45,6 +45,28 @@ public sealed class CodeConversationTests : IDisposable
     }
 
     [Fact]
+    public void ZasadaChmuryHistorii_ZapisujeSieZRozmowa_AStaryPlikMaNull()
+    {
+        // Audyt 2026-11-27 (CHMURA-INTERNET-3): wyniki umiejętności cde zostają w historii — po ponownym otwarciu rozmowy
+        // zasada „tylko modele lokalne i Claude” musi zostać, choćby użytkownik odznaczył cde.
+        var group = Path.Combine(_root, "Zasada");
+        var restricted = Sample("godziny", new DateTime(2026, 11, 27));
+        restricted.HistoryCloudProviders = ["anthropic"];
+        var localOnly = Sample("ocr", new DateTime(2026, 11, 27));
+        localOnly.HistoryCloudProviders = [];
+        var old = Sample("stara", new DateTime(2026, 11, 20));
+
+        var restrictedPath = CodeConversationStore.Save(group, restricted);
+        var localPath = CodeConversationStore.Save(group, localOnly);
+        var oldPath = CodeConversationStore.Save(group, old);
+
+        Assert.Equal(new[] { "anthropic" }, CodeConversationStore.Load(restrictedPath)!.HistoryCloudProviders);
+        Assert.Empty(CodeConversationStore.Load(localPath)!.HistoryCloudProviders!);   // pusta lista ≠ brak zasady
+        Assert.Null(CodeConversationStore.Load(oldPath)!.HistoryCloudProviders);
+        Assert.DoesNotContain("historycloudproviders", File.ReadAllText(oldPath).ToLowerInvariant());
+    }
+
+    [Fact]
     public void Lista_NajnowszePierwsze_BezUszkodzonych()
     {
         var group = Path.Combine(_root, "B");

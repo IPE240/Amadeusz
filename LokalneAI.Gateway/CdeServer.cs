@@ -612,6 +612,9 @@ public sealed class CdeServer : IAsyncDisposable
             {
                 ConfirmMutation = static (_, _) => Task.FromResult(false),
                 History = question.History.Select(ToSessionMessage).ToList(),
+                // Historia z CDE (wyniki z bazy w odpowiedziach) tylko dla modeli lokalnych (HistoryCloudRule) — druga zapora
+                // obok sprawdzenia CloudProviderId wyżej.
+                HistoryCloudProviders = new List<string>(),
                 Web = null,
                 ContextNote = BuildNote(question.Person is not null, options.Today()),
             };

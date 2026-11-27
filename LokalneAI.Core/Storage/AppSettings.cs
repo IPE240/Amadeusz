@@ -31,6 +31,18 @@ public sealed class AppSettings
 
     public int ContextLength { get; set; } = DefaultContextLength;
 
+    /// <summary>
+    /// Kontekst zapytań w zakładce Code (lista „Kontekst” nad rozmową); 0 = jak w Czacie, ale co najmniej 16 384. Przy liczeniu na innym
+    /// komputerze i tak nie więcej, niż on przyjmuje („kontekst do” w jego Ustawieniach → Udostępnianie).
+    /// </summary>
+    public int CodeContextLength { get; set; }
+
+    /// <summary>
+    /// Zakładka Code: gdy modelowi brakuje polecenia, szuka w niezaznaczonych umiejętnościach i prosi o ich włączenie (pole „Szukaj
+    /// brakujących umiejętności” nad rozmową). Domyślnie wyłączone (2026-11-20): model prosił o niepotrzebne umiejętności i zapychał kontekst.
+    /// </summary>
+    public bool CodeSkillSearch { get; set; }
+
     /// <summary>Wysyłać modelowi wcześniejsze pytania i odpowiedzi.</summary>
     public bool RememberConversation { get; set; }
 
@@ -142,11 +154,105 @@ public sealed class AppSettings
     /// <summary>Ostatnio wpisany adres innego komputera (zostaje także po powrocie na „ten komputer”).</summary>
     public string? RemoteAddress { get; set; }
 
+    /// <summary>
+    /// Inne komputery z listy Ustawienia → Gdzie liczyć (bez tego komputera). Zaznaczone liczą zamiast zajętego komputera głównego
+    /// i dla podagentów zakładki Code. Komputer główny to <see cref="ComputeOn"/>.
+    /// </summary>
+    public List<AgentMachineSetting> AgentMachines { get; set; } = [];
+
+    /// <summary>
+    /// „Ten komputer” zaznaczony na liście Gdzie liczyć: jego karta liczy dla podagentów i zamiast zajętego komputera głównego
+    /// (gdy głównym jest ten komputer — liczy zawsze).
+    /// </summary>
+    public bool AgentsUseThisComputer { get; set; } = true;
+
+    /// <summary>
+    /// Jednorazowe przeniesienie potwierdzeń komputerów z wersji 0.9.0 już zrobione (decyzja z 2026-11-27): wiersz listy „Gdzie liczyć”,
+    /// którego odcisk certyfikatu był już zapamiętany w <see cref="GatewayPins"/> (pierwsze połączenie w 0.9.0), liczy się jako
+    /// potwierdzony tym odciskiem. Potem odcisk w <see cref="GatewayPins"/> nie potwierdza wiersza sam.
+    /// </summary>
+    public bool MachinesConfirmationMigrated { get; set; }
+
+    /// <summary>
+    /// Nazwa modelu „domyślny” w ustawieniach i zapytaniach (jak <c>GatewayModels.DefaultAlias</c> bramy): liczy model domyślny
+    /// komputera, który liczy, ze stałym kontekstem tego komputera.
+    /// </summary>
+    public const string DefaultModelAlias = "domyslny";
+
+    /// <summary>
+    /// Model domyślny tego komputera (Ustawienia → Udostępnianie): nim brama liczy zapytania z modelem „domyślny” — własne i innych
+    /// komputerów. Null = dobierany z listy modeli umiejętności (<c>modele</c> w <c>profil.json</c>).
+    /// </summary>
+    public string? PreferredModel { get; set; }
+
+    /// <summary>Modele, które ten komputer liczy innym komputerom (nazwy z Ollamy); pusta = wszystkie.</summary>
+    public List<string> AllowedModels { get; set; } = [];
+
+    /// <summary>
+    /// Ile zapytań naraz liczy Ollama tego komputera (gniazda, <c>OLLAMA_NUM_PARALLEL</c>): 1–4, a 0 = dobór po pamięci karty
+    /// (<see cref="SlotsFor"/>). Każde gniazdo ma własny kontekst w pamięci karty (model jest wczytany raz).
+    /// </summary>
+    public int GatewaySlots { get; set; }
+
+    /// <summary>
+    /// Gniazda dobrane do pamięci karty (decyzja użytkownika z 2026-11-26): poniżej 12 GB — 1, od 12 GB — 2, od 24 GB — 4.
+    /// Pomiar na RTX 4060 8 GB z qwen3.5:9b: drugie gniazdo dokłada 0,3–0,6 GB i spycha więcej modelu na procesor.
+    /// </summary>
+    public static int SlotsFor(double? vramGb) => vramGb is null or < 11.5 ? 1 : vramGb < 23.5 ? 2 : 4;
+
+    /// <summary>
+    /// Jednorazowe przełączenie wybranego modelu na „domyślny” po aktualizacji (decyzja użytkownika z 2026-11-26) już zrobione.
+    /// Potem każdy może wrócić do własnego modelu.
+    /// </summary>
+    public bool DefaultModelMigrated { get; set; }
+
+    /// <summary>
+    /// Modele dla „domyślnego”, gdy umiejętności żadnych nie podają (zakładka Czat) — dopisywane też na końcu ich listy.
+    /// </summary>
+    public static readonly IReadOnlyList<string> FallbackModels = ["qwen3.5:9b"];
+
+    /// <summary>Zakładka Code: pokazuj wpisy „Krok N” (co model zwrócił w każdym kroku). Przełącznik nad rozmową i w Ustawieniach → Czat.</summary>
+    public bool ShowSteps { get; set; }
+
+    /// <summary>
+    /// Zakładka Whiteboard: sesja tablicy dostaje też umiejętności zaznaczone w zakładce Code (domyślnie nie — sama tablica,
+    /// krótszy prompt i mniej pomyłek małych modeli).
+    /// </summary>
+    public bool WhiteboardCodeSkills { get; set; }
+
     /// <summary>Pozwalaj na przeliczanie zapytań z innych komputerów tej samej podsieci.</summary>
     public bool ShareOnLan { get; set; }
 
+    /// <summary>
+    /// Adresy sieci lokalnej (np. <c>10.0.0.20/24</c>), przy których włączono udostępnianie. Po starcie z innymi adresami
+    /// program wyłącza udostępnianie — trzeba je świadomie włączyć ponownie.
+    /// </summary>
+    public List<string>? ShareOnLanAddresses { get; set; }
+
+    /// <summary>
+    /// Zapamiętane odciski SHA-256 certyfikatów bram innych komputerów (<c>host:port</c> → odcisk), zapisywane przy pierwszym
+    /// połączeniu. Inny odcisk = połączenie przerwane, dopóki użytkownik nie zaufa nowemu. Słownik nie jest zmieniany w miejscu,
+    /// tylko podmieniany (czytają go wątki w tle).
+    /// </summary>
+    public Dictionary<string, string> GatewayPins { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Największy kontekst dla zapytań z innych komputerów.</summary>
     public int MaxContextForOthers { get; set; } = 16384;
+
+    /// <summary>Raz dziennie sprawdzaj nowe wersje Ollamy na GitHubie i pokaż okienko (Ustawienia → Czat).</summary>
+    public bool OllamaUpdateCheck { get; set; } = true;
+
+    /// <summary>Kiedy ostatnio sprawdzono wersje Ollamy (null = nigdy).</summary>
+    public DateTimeOffset? OllamaUpdateCheckedAt { get; set; }
+
+    /// <summary>Wersja Ollamy, o której użytkownik kliknął „Nie przypominaj o tej wersji”.</summary>
+    public string? OllamaSkippedVersion { get; set; }
+
+    /// <summary>
+    /// Wersja Ollamy, z którą Amadeusz działa sprawdzony na tym komputerze (null = <see cref="OllamaReleases.TestedVersion"/>).
+    /// Inna zainstalowana wersja (Ollama aktualizuje się też sama) = okienko „sprawdź Amadeusza”.
+    /// </summary>
+    public string? OllamaApprovedVersion { get; set; }
 
     /// <summary>Dostawca wybranego modelu (<c>anthropic</c>, <c>openai</c>, <c>google</c>); null = model z Ollamy.</summary>
     public string? ModelProvider { get; set; }
@@ -159,6 +265,12 @@ public sealed class AppSettings
 
     /// <summary>„Odblokuj dostęp do internetu”: czat i zakładka Code (w profilach, które pozwalają) szukają w sieci i czytają strony.</summary>
     public bool InternetAccess { get; set; }
+
+    /// <summary>
+    /// Zakładka Code: tokeny i czasy przy każdym wpisie rozmowy (dokładne liczby z Ollamy; przy włączonym — jedno dodatkowe
+    /// zapytanie na sesję liczy tokeny samych zasad i narzędzi). Do nauki i diagnostyki, domyślnie wyłączone.
+    /// </summary>
+    public bool ShowTokens { get; set; }
 
     /// <summary>
     /// Ustawienia → „Obsługa CDE”: przyjmuj pytania ze strony CDE na tym komputerze (wejście HTTP tylko na 127.0.0.1).
@@ -225,6 +337,11 @@ public sealed class AppSettings
             ContextLength = DefaultContextLength;
         }
 
+        if (CodeContextLength != 0 && !ContextChoices.Contains(CodeContextLength))
+        {
+            CodeContextLength = 0; // jak w Czacie
+        }
+
         if (GatewayPort is < 1024 or > 65535)
         {
             GatewayPort = DefaultGatewayPort;
@@ -256,6 +373,28 @@ public sealed class AppSettings
         FavoriteModels = (FavoriteModels ?? []).Where(f => !string.IsNullOrWhiteSpace(f)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         OpenSections = OpenSections?.Where(s => !string.IsNullOrWhiteSpace(s)).Distinct(StringComparer.Ordinal).ToList();
         ComputeOn = string.IsNullOrWhiteSpace(ComputeOn) ? null : ComputeOn.Trim();
+        ShareOnLanAddresses = ShareOnLanAddresses?.Where(a => !string.IsNullOrWhiteSpace(a)).Select(a => a.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var pins = new Dictionary<string, string>(
+            (GatewayPins ?? []).Where(p => !string.IsNullOrWhiteSpace(p.Key) && !string.IsNullOrWhiteSpace(p.Value))
+                .GroupBy(p => p.Key.Trim().ToLowerInvariant())
+                .Select(g => new KeyValuePair<string, string>(g.Key, g.First().Value.Trim().ToUpperInvariant())),
+            StringComparer.OrdinalIgnoreCase);
+        AgentMachines = (AgentMachines ?? [])
+            .Where(m => m is not null && !string.IsNullOrWhiteSpace(m.Address))
+            .GroupBy(m => m.Address.Trim(), StringComparer.OrdinalIgnoreCase)
+            .Select(g => new AgentMachineSetting
+            {
+                Address = g.Key,
+                Name = string.IsNullOrWhiteSpace(g.First().Name) ? null : g.First().Name!.Trim(),
+                Enabled = g.First().Enabled,
+                ConfirmedFingerprint = string.IsNullOrWhiteSpace(g.First().ConfirmedFingerprint) ? null : g.First().ConfirmedFingerprint!.Trim().ToUpperInvariant(),
+            })
+            .ToList();
+        NormalizeConfirmations(pins);
+        GatewayPins = pins; // nowy słownik zamiast zmiany w miejscu — odciski czytają wątki w tle
+        PreferredModel = string.IsNullOrWhiteSpace(PreferredModel) ? null : PreferredModel.Trim();
+        AllowedModels = (AllowedModels ?? []).Where(m => !string.IsNullOrWhiteSpace(m)).Select(m => m.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        GatewaySlots = Math.Clamp(GatewaySlots, 0, 4);
         AddedDefaultSkills = (AddedDefaultSkills ?? []).Where(s => !string.IsNullOrWhiteSpace(s)).Distinct(StringComparer.Ordinal).ToList();
         HarnessProfiles = HarnessProfiles?.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p.Trim()).Distinct(StringComparer.Ordinal).ToList();
         CodeGroups = (CodeGroups ?? [])
@@ -289,6 +428,48 @@ public sealed class AppSettings
 
         return this;
     }
+
+    /// <summary>
+    /// Potwierdzenia komputerów z listy „Gdzie liczyć” (decyzja z 2026-11-27: liczą tylko komputery, których odcisk certyfikatu
+    /// użytkownik porównał i potwierdził):
+    /// <list type="number">
+    /// <item>raz, po aktualizacji z 0.9.0 (<see cref="MachinesConfirmationMigrated"/>): wiersz bez potwierdzenia, którego odcisk jest
+    /// już w <paramref name="pins"/>, dostaje ten odcisk jako potwierdzony (komputer, z którym już się łączono);</item>
+    /// <item>potwierdzony odcisk inny niż zapamiętany do połączeń — potwierdzenie znika (trzeba porównać od nowa);</item>
+    /// <item>potwierdzony odcisk, którego brak w <paramref name="pins"/> — wraca tam (połączenia przyjmują tylko zapamiętany odcisk);</item>
+    /// <item>niepotwierdzony wiersz jest odznaczony („licz” = false).</item>
+    /// </list>
+    /// </summary>
+    private void NormalizeConfirmations(Dictionary<string, string> pins)
+    {
+        foreach (var machine in AgentMachines)
+        {
+            var key = AgentMachineSetting.PinKey(machine.Address);
+            var pin = key is not null && pins.TryGetValue(key, out var found) ? found : null;
+            if (!MachinesConfirmationMigrated && !machine.IsConfirmed && pin is not null)
+            {
+                machine.ConfirmedFingerprint = pin;
+            }
+
+            if (machine.IsConfirmed && pin is not null && !string.Equals(pin, machine.ConfirmedFingerprint, StringComparison.OrdinalIgnoreCase))
+            {
+                machine.ConfirmedFingerprint = null;
+            }
+
+            if (machine.IsConfirmed && pin is null && key is not null)
+            {
+                pins[key] = machine.ConfirmedFingerprint!;
+            }
+
+            if (!machine.IsConfirmed || key is null)
+            {
+                machine.ConfirmedFingerprint = key is null ? null : machine.ConfirmedFingerprint;
+                machine.Enabled = false;
+            }
+        }
+
+        MachinesConfirmationMigrated = true;
+    }
 }
 
 /// <summary>Profil zakładki Code: nazwa i umiejętności (nazwy folderów z <c>profile\</c>), które zaznacza jego wybór.</summary>
@@ -310,14 +491,20 @@ public sealed class WorkProfileSetting
     /// </summary>
     public static List<WorkProfileSetting> Defaults() =>
     [
-        new() { Name = "Konstruktor", Skills = ["tekla", "mkk", "pliki", "formatowanie"] },
-        new() { Name = "Biuro", Skills = ["office", "tlumaczenie", "pliki", "formatowanie"] },
-        new() { Name = "Baza CDE", Skills = ["cde", "formatowanie"] },
-        new() { Name = "Komputer", Skills = ["komputer", "formatowanie"] },
+        new() { Name = "Konstruktor", Skills = ["tekla", "mkk", "pliki", "formatowanie", "czytanie"] },
+        // Zestaw Check Structures (repozytorium CS): pięć najczęściej pytanych umiejętności; cs_rysunki, cs_robot i rfem dokłada się ręcznie,
+        // bo każda rola powiększa polecenie systemowe (patrz profile\cs_program\README.md).
+        new() { Name = "Check Structures", Skills = ["cs_program", "cs_ifc", "cs_konstrukcja", "cs_polaczenia", "cs_statyka", "formatowanie", "czytanie"] },
+        new() { Name = "Biuro", Skills = ["office", "tlumaczenie", "pliki", "formatowanie", "czytanie"] },
+        new() { Name = "Baza CDE", Skills = ["cde", "formatowanie", "czytanie"] },
+        new() { Name = "Komputer", Skills = ["komputer", "formatowanie", "czytanie"] },
     ];
 
-    /// <summary>Umiejętności domyślnie we wszystkich profilach (dopisywane raz także do profili zapisanych wcześniej).</summary>
-    public static IReadOnlyList<string> AlwaysOn { get; } = ["formatowanie"];
+    /// <summary>
+    /// Umiejętności domyślnie we wszystkich profilach (dopisywane raz także do profili zapisanych wcześniej): formatowanie odpowiedzi
+    /// i czytanie plików (Word, PDF, obrazy → Markdown; decyzja użytkownika z 2026-11-26 — „na dzień dobry narzędzia do czytania PDF”).
+    /// </summary>
+    public static IReadOnlyList<string> AlwaysOn { get; } = ["formatowanie", "czytanie"];
 }
 
 /// <summary>Model w chmurze dodany w Ustawieniach.</summary>

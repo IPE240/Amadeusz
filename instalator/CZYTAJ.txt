@@ -1,22 +1,60 @@
 Amadeusz (LokalneAI) - asystent AI biura ODS
 ============================================
 
-INSTALACJA (bez praw administratora)
+INSTALACJA
+Amadeusz instaluje sie jak zwykly program: do C:\Program Files\Amadeusz.
+Kopiowanie programu wymaga zgody administratora (okienko UAC) - jesli nie
+masz praw administratora, popros informatyka o wpisanie hasla w tym okienku.
+Reszta (Ollama, modele, skroty, ustawienia) trafia na Twoje konto.
+
 Z paczki:
-1. Rozpakuj paczke Amadeusz-<wersja>.zip w dowolnym miejscu.
-2. Kliknij dwukrotnie instaluj.bat i poczekaj na "Gotowe".
+1. Sprawdz sume paczki, ZANIM ja rozpakujesz (PowerShell):
+     Get-FileHash .\Amadeusz-<wersja>.zip -Algorithm SHA256
+   Wynik porownaj z suma od osoby, ktora wydala paczke - podana INNYM kanalem
+   niz sam zip (wiadomosc, strona udzialu z paczkami). Plik .sha256 obok zipa
+   mogl zostac podmieniony razem z zipem. Inna suma = nie instaluj, zglos to.
+   Paczki bierz tylko z udzialu biura, nie z maila ani komunikatora.
+2. Rozpakuj paczke Amadeusz-<wersja>.zip w dowolnym miejscu.
+3. Kliknij dwukrotnie instaluj.bat (zwyklym dwuklikiem, nie "jako administrator")
+   i poczekaj na "Gotowe". Instalator:
+   - sprawdza kazdy plik paczki wedlug MANIFEST.json (suma SHA-256) i pokazuje
+     sume zipa; niezgodny plik = koniec, nic nie zostaje zainstalowane;
+   - proponuje folder C:\Program Files\Amadeusz (Enter = zgoda);
+   - pyta o modele (nizej);
+   - prosi o zgode administratora i kopiuje program; anulowanie okienka
+     = nic nie zostaje zmienione;
+   - przenosi Twoje dane ze starej instalacji (wersje do 0.9.0
+     w %LOCALAPPDATA%\Programs\LokalneAI) i ja usuwa;
+   - robi skroty "Amadeusz" w menu Start i na pulpicie, instaluje Ollame
+     i pobiera modele.
 Z repozytorium (git clone https://github.com/Optimal-Design-of-Structures/Amadeusz.git):
-   instalator\instaluj.bat - sam zbuduje program (potrzebny .NET SDK 10).
+   instalator\instaluj.bat - sam zbuduje paczke (potrzebny .NET SDK 10).
+
+Inny folder programu: instaluj.bat -Folder "D:\Programy\Amadeusz"
+(pusty folder albo folder z Amadeuszem; poza Program Files zwykli uzytkownicy
+moga moc zmieniac pliki programu - instalator o tym ostrzeze).
 
 Model moze liczyc:
 - na tym komputerze: instaluj.bat bez parametrow. Instalator zainstaluje Ollame
-  i pobierze model Bielik 11B v3 (polski, SpeakLeash; ok. 7 GB, potrzebne ok. 8 GB
-  wolnego miejsca). Najlepiej karta graficzna z 8 GB pamieci lub wiecej.
+  i zapyta, ktore modele pobrac. Lista pokazuje rozmiar kazdego modelu i gwiazdka
+  zalecany dla tej karty graficznej:
+    [1] Bielik 11B v3          6,7 GB  karta 8 GB (domyslny w biurze)
+    [2] Qwen3.5 9B             6,6 GB  karta 8 GB (najcelniejszy w Code)
+    [3] Bielik-Minitron 7B v3  4,5 GB  karta 6 GB
+    [4] Qwen3.5 4B             3,3 GB  karta 4 GB
+    [5] Qwen3.5 2B             1,9 GB  slaby komputer albo bez karty
+    [6] Bielik 1.5B v3         1,7 GB  tylko Czat
+  Wpisz numery po przecinku (np. 4,6); pierwszy bedzie modelem domyslnym programu.
+  Mozna tez wpisac pelna nazwe innego modelu z ollama.com. Enter = zalecany
+  (albo nic, gdy na komputerze sa juz modele), 0 = bez modelu.
 - na serwerze w biurze: instaluj.bat -SerwerModelu http://<serwer>:11434
   (Ollama na tym komputerze nie jest wtedy potrzebna).
+- na innym komputerze z Amadeuszem albo w chmurze: instaluj.bat -BezOllamy,
+  potem w programie Ustawienia -> Gdzie liczyc.
 
-Inny model: instaluj.bat -Model <nazwa>, np. szybszy i mniejszy
-  -Model SpeakLeash/bielik-minitron-7B-v3.0-instruct:Q4_K_M
+Bez pytania: instaluj.bat -Model qwen3.5:4b-q4_K_M (kilka po przecinku)
+  albo instaluj.bat -BezPytan (model zalecany dla tego komputera).
+Kolejne modele mozna dobrac pozniej, uruchamiajac instaluj.bat jeszcze raz.
 
 URUCHOMIENIE
 Menu Start albo skrot na pulpicie: Amadeusz. Okno ma trzy zakladki:
@@ -54,19 +92,31 @@ DOKUMENTACJA DLA ASYSTENTA
 Przycisk "Zrodla wiedzy..." w zakladce Code: wklej adres repozytorium (jak do
 git clone) i wzorce plikow, np. README.md; docs/**/*.md. Pliki pobieraja sie od razu
 i potem same co 6 godzin (potrzebny git i dostep do repozytorium).
-Wlasne notatki (.md, .txt) mozna wrzucic do folderu profilu: profile\<nazwa>\wiedza\.
+Folder programu jest tylko do odczytu. Wlasne notatki (.md, .txt) do umiejetnosci
+wrzucaj do %LOCALAPPDATA%\LokalneAI\wiedza\<umiejetnosc>\, a wlasne umiejetnosci
+do %LOCALAPPDATA%\LokalneAI\umiejetnosci\<nazwa>\.
 
 AKTUALIZACJA
-Nowa paczka (albo git pull w repozytorium): instaluj.bat jeszcze raz. Ustawienia,
-historia, hasla, klucze, zrodla wiedzy i wlasne notatki w folderach wiedza zostaja.
-Skroty "LokalneAI" ze starszych wersji zamieniaja sie na "Amadeusz".
+Nowa paczka (albo git pull w repozytorium): instaluj.bat jeszcze raz - znow ze
+zgoda administratora. Instalator usuwa pliki poprzedniej wersji, ktorych nowa juz
+nie ma (np. wycofane umiejetnosci), i nie pozwala cofnac wersji (chyba ze
+instaluj.bat -PozwolStarsza). Ustawienia, historia, hasla, klucze, Twoje zrodla
+wiedzy, notatki i umiejetnosci zostaja.
 
 ODINSTALOWANIE
-Ustawienia -> Aplikacje -> Amadeusz (LokalneAI). Ollama i modele zostaja
-(odinstalowuje sie je osobno).
+Ustawienia -> Aplikacje -> Amadeusz (LokalneAI). Folder programu usuwa sie za
+zgoda administratora. Instalator pyta, czy usunac Twoje dane (domyslnie zostaja),
+certyfikat bramy i zmienna OLLAMA_NUM_PARALLEL (domyslnie zostaja), i wypisuje,
+co zostaje: wpisy "Amadeusz:..." w Menedzerze poswiadczen, reguly zapory
+"LokalneAI - brama" (usuwa administrator), Ollama i modele (odinstalowuje sie je
+osobno).
 
 Gdzie co jest:
-  program:        %LOCALAPPDATA%\Programs\LokalneAI
-  ustawienia:     %APPDATA%\LokalneAI\ustawienia.json
-  hasla i klucze: %APPDATA%\LokalneAI\klucze.json (zaszyfrowane)
-  historia:       %LOCALAPPDATA%\LokalneAI\historia.jsonl
+  program:            C:\Program Files\Amadeusz (tylko do odczytu; MANIFEST.json
+                      = spis plikow z sumami SHA-256)
+  ustawienia:         %APPDATA%\LokalneAI\ustawienia.json
+  hasla i klucze:     %APPDATA%\LokalneAI\klucze.json (zaszyfrowane)
+  Twoje zrodla wiedzy: %APPDATA%\LokalneAI\zrodla\<umiejetnosc>.json
+  Twoje notatki:      %LOCALAPPDATA%\LokalneAI\wiedza\<umiejetnosc>\
+  Twoje umiejetnosci: %LOCALAPPDATA%\LokalneAI\umiejetnosci\<nazwa>\
+  historia:           %LOCALAPPDATA%\LokalneAI\historia.jsonl

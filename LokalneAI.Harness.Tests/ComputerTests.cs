@@ -47,6 +47,78 @@ public sealed class PowerShellPolicyTests : IDisposable
     }
 
     [Theory]
+    // audyt 2026-11-27 (PLIKI-4): polecenie „tylko czyta” szło bez pytania, a ścieżka złożona w locie omijała dozwolone foldery
+    [InlineData("Get-Content (Join-Path (Get-Location).Drive.Root 'Users\\Public\\Downloads\\umowa.txt')")]
+    [InlineData("Get-ChildItem (Split-Path (Split-Path (Get-Location)))")]
+    [InlineData("Get-ChildItem -Path:(Get-Location).Drive.Root")]
+    [InlineData("$p = Join-Path $PWD 'a.txt'; Get-Content $p")]
+    [InlineData("Get-Content ('{0}:\\Users\\Public\\a.txt' -f 'C')")]
+    [InlineData("Get-Content 'C' + ':\\Users\\Public\\a.txt'")]
+    [InlineData("Get-ChildItem \"$((Get-Location).Drive.Root)Users\"")]
+    [InlineData("Get-ChildItem \"${x}Users\"")]
+    [InlineData("Get-ChildItem @args")]
+    [InlineData("Test-Path $cel")]
+    [InlineData("Set-Location (Get-Item .).Parent.Parent.FullName")]
+    [InlineData("Join-Path (Get-Location).Drive.Root 'Users' | Get-ChildItem")]
+    [InlineData("(Get-Location).Drive.Root | Get-ChildItem")]
+    [InlineData("Get-Content lista.txt | Get-Content")]
+    [InlineData("Get-Content lista.txt | Get-ChildItem")]
+    [InlineData("Get-Content lista.txt | ForEach-Object { Get-Content $_ }")]
+    [InlineData("Get-Item . | Select-Object -ExpandProperty Parent | Get-ChildItem")]
+    [InlineData("Get-ChildItem | Select-Object @{n='FullName';e={$_.Directory.Parent.FullName}} | Get-ChildItem")]
+    [InlineData("Get-ChildItem | ForEach-Object { Get-ChildItem $_.Directory.Parent.Parent.FullName }")]
+    [InlineData("Get-ChildItem | ForEach-Object { $_.Directory.Parent } | Get-ChildItem")]
+    [InlineData("foreach ($f in Get-ChildItem) { Get-Content $f.FullName }")]
+    [InlineData("Get-Content $_")]
+    public void TylkoCzyta_AleSciezkaWyliczanaWLocie_ZPytaniem(string script)
+    {
+        var analysis = Analyze(script);
+
+        Assert.True(analysis.Verdict == ConfirmationKind.Ask, script + " → " + analysis.Verdict + " " + analysis.Reason);
+        Assert.Empty(analysis.Warnings);
+    }
+
+    [Theory]
+    [InlineData("Get-ChildItem *.txt | Get-Content | Measure-Object -Line")]
+    [InlineData("Get-ChildItem -Recurse -Filter *.txt | Select-String 'WSP'")]
+    [InlineData("Get-ChildItem | Where-Object { $_.Length -gt 10 } | Sort-Object Length | Select-Object -First 3 | Get-Content")]
+    [InlineData("Get-ChildItem *.pdf | ForEach-Object { Get-FileHash $_.FullName }")]
+    [InlineData("Get-ChildItem |\n  ForEach-Object { Get-Item $_.FullName }")]
+    [InlineData("Get-Content notatki.txt | Select-String 'WSP'")]
+    [InlineData("Get-Content notatki.txt | Where-Object { $_ -match 'a' } | Select-String 'b'")]
+    [InlineData("Get-Content \"$env:USERNAME.txt\"")]
+    [InlineData("Get-Content notatki.txt, opis.txt -TotalCount 5")]
+    [InlineData("Get-ChildItem | ForEach-Object { '{0} {1}' -f $_.Name, $_.Length }")]
+    [InlineData("Resolve-Path *.txt | Get-Content")]
+    [InlineData("Test-Path notatki.txt")]
+    [InlineData("Select-String -Pattern '/api/tags' -Path *.md")]
+    [InlineData("Write-Output (Join-Path 'a' 'b')")]
+    public void TylkoCzyta_SciezkiDoslowneIListaPlikowPotokiem_BezPytania(string script)
+    {
+        var analysis = Analyze(script);
+
+        Assert.True(analysis.Verdict == ConfirmationKind.None, script + " → " + string.Join("; ", analysis.AskReasons) + analysis.Reason);
+    }
+
+    [Fact]
+    public void SciezkaOdKorzeniaDyskuIZNazwaDostawcy_SprawdzanaJakKazdaInna()
+    {
+        // „/Windows” w poleceniu PowerShella to C:\Windows (gdy folder bieżący jest na C:), a FileSystem::C:\… to zwykła ścieżka.
+        var system = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        var folder = Path.Combine(Path.GetPathRoot(system), "lokalneai_nie_ma_takiego_folderu");
+        var rooted = "/" + system.Substring(Path.GetPathRoot(system).Length).Replace('\\', '/');
+        Assert.Equal(ConfirmationKind.Reject, Analyze("Get-ChildItem " + rooted, folder).Verdict);
+        Assert.Equal(ConfirmationKind.Reject, Analyze("Get-Content " + rooted + "/win.ini", folder).Verdict);
+        Assert.Equal(ConfirmationKind.Reject, Analyze("Get-ChildItem FileSystem::" + system).Verdict);
+        Assert.Equal(ConfirmationKind.Reject, Analyze("Get-ChildItem Microsoft.PowerShell.Core\\FileSystem::" + system).Verdict);
+        Assert.Equal(ConfirmationKind.Reject, Analyze("Get-Content FileSystem::\\\\serwer.invalid\\dane\\a.txt").Verdict);
+        Assert.Equal(ConfirmationKind.Reject, Analyze("Get-Content //serwer.invalid/dane/a.txt").Verdict);
+        // Przełączniki programów i tekst z ukośnikiem to nie ścieżki.
+        Assert.NotEqual(ConfirmationKind.Reject, Analyze("findstr /s /i WSP *.txt").Verdict);
+        Assert.NotEqual(ConfirmationKind.Reject, Analyze("Select-String '/lokalneai_nie_ma/info' *.md").Verdict);
+    }
+
+    [Theory]
     [InlineData("New-Item -ItemType Directory Raporty", false)]
     [InlineData("mkdir Raporty", false)]
     [InlineData("md Raporty", false)]
@@ -344,6 +416,59 @@ public sealed class ComputerExecutorTests : IDisposable
         {
             program = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "win.ini"),
         })).Kind);
+    }
+
+    [Fact]
+    public void Uruchom_InnyRodzajPlikuZPytaniem_NazwaZKropkaNaKoncuOdrzucona()
+    {
+        // audyt 2026-11-27 (PLIKI-2, PLIKI-3): „dokument” to tylko rodzaje z listy SafetyRules; „x.pif.” Windows uruchomiłby jako x.pif.
+        foreach (var name in new[] { "zestawienie.chm", "strona.html", "umowa.docm", "Zestawienie.pdf.pif", "konsola.msc", "rzut.dwg" })
+        {
+            File.WriteAllText(Path.Combine(_root, name), "x");
+        }
+
+        Directory.CreateDirectory(Path.Combine(_root, "Wydanie.R02"));
+        var executor = Executor();
+        Assert.Equal(ConfirmationKind.None, executor.Decide(Call("uruchom", new { program = "rzut.dwg" })).Kind);
+        Assert.Equal(ConfirmationKind.None, executor.Decide(Call("uruchom", new { program = Path.Combine(_root, "Wydanie.R02") })).Kind);
+        foreach (var name in new[] { "zestawienie.chm", "strona.html", "umowa.docm", "Zestawienie.pdf.pif", "konsola.msc" })
+        {
+            var ask = executor.Decide(Call("uruchom", new { program = name }));
+            Assert.True(ask.Kind == ConfirmationKind.Ask, name + " → " + ask.Kind);
+            Assert.True(ask.Dangerous);
+            Assert.Contains(Path.Combine(_root, name), ask.Message);
+            Assert.Contains("Rodzaj pliku: " + Path.GetExtension(name), ask.Message);
+        }
+
+        foreach (var name in new[] { "Zestawienie.pdf.pif.", "\"Zestawienie.pdf.pif \"", Path.Combine(_root, "konsola.msc."), "rzut.dwg:ukryty.exe", "\\\\?\\" + Path.Combine(_root, "rzut.dwg") })
+        {
+            var reject = executor.Decide(Call("uruchom", new { program = name }));
+            Assert.True(reject.Kind == ConfirmationKind.Reject, name + " → " + reject.Kind);
+        }
+    }
+
+    [Theory]
+    [InlineData("..\\*")]
+    [InlineData("..\\..\\Users\\*")]
+    [InlineData("../*.kdbx")]
+    [InlineData("C:\\Windows\\*.ini")]
+    [InlineData("podfolder\\*.txt")]
+    [InlineData("a..b")]
+    public async Task Wzorzec_TylkoNazwaZGwiazdkami_NieWychodziZFolderu(string pattern)
+    {
+        // audyt 2026-11-27 (UM-NARZEDZIA-7): wzorzec „..\*” pokazywał nazwy plików spoza dozwolonych folderów.
+        Directory.CreateDirectory(Path.Combine(_root, "wewnatrz", "podfolder"));
+        File.WriteAllText(Path.Combine(_root, "poza.txt"), "x");
+        var executor = new FileSystemExecutor(new FileSystemOptions { AllowedRoots = new List<string> { Path.Combine(_root, "wewnatrz") }, WorkingFolder = Path.Combine(_root, "wewnatrz") });
+
+        var listed = await executor.ExecuteAsync(Call("pokaz_zawartosc", new { sciezka = ".", wzorzec = pattern }), CancellationToken.None);
+        var found = await executor.ExecuteAsync(Call("szukaj_plikow", new { wzorzec = pattern }), CancellationToken.None);
+
+        Assert.False(listed.Success);
+        Assert.False(found.Success);
+        Assert.Contains("wzorzec", listed.Text);
+        Assert.DoesNotContain("poza.txt", listed.Text + found.Text);
+        Assert.True((await executor.ExecuteAsync(Call("pokaz_zawartosc", new { sciezka = ".", wzorzec = "pod*" }), CancellationToken.None)).Success);
     }
 
     [Fact]

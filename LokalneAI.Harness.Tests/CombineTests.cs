@@ -68,6 +68,55 @@ public sealed class CombineTests
     }
 
     [Fact]
+    public void Modele_CzytaneZProfilJson()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "lokalneai_modele_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            File.WriteAllText(Path.Combine(folder, "profil.json"), "{ \"nazwa\": \"x\", \"modele\": [\"qwen3.5:9b\", \"gemma4:12b\"] }");
+
+            Assert.Equal(new[] { "qwen3.5:9b", "gemma4:12b" }, HarnessProfile.LoadSettings(folder).Models);
+
+            File.WriteAllText(Path.Combine(folder, "profil.json"), "{ \"nazwa\": \"x\" }");
+            Assert.Empty(HarnessProfile.LoadSettings(folder).Models);
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+    }
+
+    [Fact]
+    public void Modele_PrzyLaczeniu_SumaBezPowtorzen()
+    {
+        HarnessProfile Make(string name, params string[] models)
+            => new(name, name, Array.Empty<ToolDefinition>(), new ProfileSettings { Models = models.ToList() });
+
+        var both = HarnessProfile.Combine(new[]
+        {
+            Make("a", "qwen3.5:9b", " gemma4:12b "),
+            Make("b", "GEMMA4:12b", "", "bielik:11b", "qwen3.5:9b"),
+        });
+
+        Assert.Equal(new[] { "qwen3.5:9b", "gemma4:12b", "bielik:11b" }, both.Settings.Models);
+    }
+
+    [Fact]
+    public void KazdaUmiejetnoscWRepozytorium_MaModele()
+    {
+        var folders = Directory.GetDirectories(Path.Combine(Paths.Root, "profile")).Where(d => File.Exists(Path.Combine(d, "profil.json"))).ToList();
+
+        Assert.NotEmpty(folders);
+        foreach (var folder in folders)
+        {
+            Assert.True(HarnessProfile.LoadSettings(folder).Models.Count > 0, Path.GetFileName(folder) + ": brak „modele” w profil.json");
+        }
+
+        Assert.NotEmpty(HarnessProfile.LoadSettings(Path.Combine(Paths.Root, "szablony", "profil")).Models);
+    }
+
+    [Fact]
     public void NarzedziaOTejSamejNazwie_Raz()
     {
         var komputer = Load("komputer");

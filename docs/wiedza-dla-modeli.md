@@ -15,7 +15,7 @@ Repozytorium programu biura (TransmittalMaster, CDE, most Tekli, …)
    └─ profil\             tylko gdy program ma wbudowanego asystenta: system.md, karta.md, narzedzia.json…
 
 Amadeusz (to repozytorium)
-└─ profile\<profil>\      tekla, cde, pliki, komputer, mkk, office, tlumaczenie, ocr, rfem, tablice
+└─ profile\<profil>\      tekla, cde, pliki, komputer, mkk, office, tlumaczenie, ocr, rfem, tablice, cs_* (zestaw Check Structures), amadeusz
    ├─ system.md           zasady zachowania asystenta
    ├─ karta.md            pojęcia, jednostki, pułapki; trafia do KAŻDEGO pytania
    ├─ przyklady.jsonl     przykłady „polecenie → wywołanie”
@@ -23,7 +23,11 @@ Amadeusz (to repozytorium)
    └─ wiedza\
       ├─ CZYTAJ.md        co tu wkładać (model tego nie widzi)
       ├─ *.md             wiedza ogólna biura dla tego profilu (w gicie)
-      └─ zrodla\          pobrane automatycznie z repozytoriów; poza gitem, NIE EDYTOWAĆ
+      └─ zrodla\          (tylko biblioteka bez folderu użytkownika) pobrane z repozytoriów; poza gitem, NIE EDYTOWAĆ
+
+%LOCALAPPDATA%\LokalneAI\wiedza\<profil>\   wiedza użytkownika do umiejętności (okno Amadeusza)
+├─ *.md, *.txt            własne notatki użytkownika — folder umiejętności z instalatora jest tylko do odczytu
+└─ zrodla\                pobrane automatycznie z repozytoriów (zrodla.json); NIE EDYTOWAĆ
 ```
 
 | Wiedza | Gdzie | Kto aktualizuje |

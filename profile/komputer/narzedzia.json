@@ -140,7 +140,7 @@
     },
     {
       "nazwa": "uruchom",
-      "opis": "Otwiera plik domyślnym programem (PDF, DWG, XLSX…) albo uruchamia program (np. notepad, excel albo pełna ścieżka do .exe).",
+      "opis": "Otwiera plik domyślnym programem albo uruchamia program (np. notepad, excel albo pełna ścieżka do .exe). Bez pytania tylko zwykłe dokumenty (PDF, DWG, XLSX, DOCX, obrazy…); inne typy plików pytają o zgodę, skrypty i skróty są zablokowane.",
       "zmienia_model": true,
       "konczy_ture": true,
       "parametry": {

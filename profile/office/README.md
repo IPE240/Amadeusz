@@ -15,7 +15,7 @@ maila nigdy nie jest wysyłany. Ścieżki tylko w dozwolonych folderach (pole na
 | Excel | `excel_czytaj` (tabela z literami kolumn; `arkusz`, `zakres`, `formuly`), `excel_zapisz` (liczba, tekst albo formuła; polskie nazwy funkcji, potem angielskie), `excel_wstaw_wiersze` (blok wartości, nowy skoroszyt powstaje sam) |
 | PowerPoint | `powerpoint_czytaj` (tytuły, punkty, notatki), `powerpoint_dodaj_slajd` (układ „Tytuł i zawartość”) |
 | Outlook | `outlook_szkic` (szkic z załącznikami z dozwolonych folderów, otwarty do sprawdzenia — NIE wysyła), `outlook_odebrane` (ostatnie wiadomości, filtr po temacie albo nadawcy), `outlook_czytaj` (treść wiadomości z listy) |
-| PDF | `pdf_info` (strony, format, czy skan), `pdf_czytaj` (tekst stron; skany przez OCR), `pdf_polacz`, `pdf_wytnij`, `pdf_obroc` (zawsze nowy plik) — wykonuje `OcrExecutor` z `LokalneAI.Harness.Ocr` (PDFium, PDFsharp 6.1, Tesseract), ustawienia OCR w Ustawienia → OCR |
+| PDF | `pdf_info` (strony, format, czy skan), `pdf_czytaj` (tekst stron; skany przez OCR), `pdf_polacz`, `pdf_wytnij`, `pdf_obroc` (zawsze nowy plik) — wykonuje `OcrExecutor` z `LokalneAI.Harness.Ocr` (PDFium, PDFsharp 6.1, Tesseract), ustawienia OCR w Ustawienia → OCR i czytanie plików |
 | wspólne | `office_otworz` (dokument na wierzchu; inne pliki domyślnym programem, nigdy programy), `office_zapisz_jako` (PDF i formaty Office’a), `szukaj_plikow`, `pokaz_zawartosc` (jak w `komputer`) |
 
 ## Pliki
@@ -39,6 +39,14 @@ maila nigdy nie jest wysyłany. Ścieżki tylko w dozwolonych folderach (pole na
   go uruchomił, jest niewidoczny i pusty. Instancji, do której się tylko podłączył, nie zamyka nigdy (może należeć do innego
   programu automatyzującego Office w tle). Dwa procesy automatyzujące Office naraz (np. dwa przebiegi testów) mogą przez to
   zostawić ukrytą instancję — sprzątanie przez COM opisane w AGENTS.md.
+- **Makra z otwieranych plików się nie uruchamiają** (audyt DOKUMENTY-1): Office sterowany z zewnątrz ma domyślnie
+  `AutomationSecurity` = Low (makra włączone mimo Centrum zaufania). `OfficeHost.Open` przed każdym `Open` (Word, Excel,
+  PowerPoint, także w instancji użytkownika) ustawia 3 (ForceDisable), w Excelu też `EnableEvents` = false, i przywraca
+  poprzednie wartości zaraz po `Open`, również po błędzie — plik się otwiera, makra w nim są wyłączone do zamknięcia.
+  Otwierania w jednym programie idą po kolei (nazwany mutex), żeby równoległe polecenia nie przeplatały ustawień. Gdy
+  programu nie da się przestawić, plik mogący nieść makra (`.docm .doc .xlsm .xls .pptm .ppt`… albo format binarny 97–2003
+  pod inną nazwą) jest odrzucany, inne otwierają się normalnie. Dokument już otwarty u użytkownika bierzemy bez zmian.
+  Sprawdzają to `OfficeMacroTests` (bez Office’a) i `OfficeLiveTests` (`.xlsm` z `Workbook_Open`, gdy Excel ufa projektowi VBA).
 - `ShowAfterEdit = false` (testy, praca w tle) zapisuje i zamyka bez pokazywania.
 - `szukaj_plikow` i `pokaz_zawartosc` wykonuje `FileSystemExecutor` w środku, z tymi samymi dozwolonymi folderami.
 - Okno (zakładka Code) tworzy wykonawcę dla profilu `office` z folderami z pola nad rozmową (`HarnessView.IsOfficeProfile`);

@@ -58,6 +58,97 @@ public static class LanAccess
     }
 
     /// <summary>
+    /// Sieci, w których brama może udostępniać model: włączone karty sieci lokalnej z prywatnym adresem IPv4
+    /// (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16). Pomija VPN (połączenia PPP, tunele, karty programów VPN po nazwie:
+    /// WireGuard, OpenVPN/TAP, FortiClient, AnyConnect, GlobalProtect…), Bluetooth i karty wirtualne bez bramy domyślnej
+    /// (Hyper-V „Default Switch”, WSL, Docker, VirtualBox, VMware). Brama słucha tylko na tych adresach i wpuszcza tylko z ich podsieci.
+    /// </summary>
+    public static IReadOnlyList<LocalNetwork> SharingNetworks()
+    {
+        var result = new List<LocalNetwork>();
+        try
+        {
+            foreach (var card in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (card.OperationalStatus != OperationalStatus.Up
+                    || card.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel or NetworkInterfaceType.Ppp
+                    || IsVpnCard(card.Name, card.Description))
+                {
+                    continue;
+                }
+
+                var properties = card.GetIPProperties();
+                if (IsVirtualCard(card.Name, card.Description)
+                    && !properties.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(IPAddress.Any)))
+                {
+                    continue;
+                }
+
+                foreach (var unicast in properties.UnicastAddresses)
+                {
+                    if (unicast.Address.AddressFamily == AddressFamily.InterNetwork && IsPrivateIPv4(unicast.Address) && unicast.PrefixLength is >= 8 and <= 30)
+                    {
+                        result.Add(new LocalNetwork(unicast.Address, unicast.PrefixLength));
+                    }
+                }
+            }
+        }
+        catch (NetworkInformationException)
+        {
+            // Bez listy kart nie ma czego udostępniać.
+        }
+
+        return result;
+    }
+
+    /// <summary>Adres IPv4 z puli sieci prywatnych: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16.</summary>
+    public static bool IsPrivateIPv4(IPAddress address)
+    {
+        var ip = Normalize(address);
+        if (ip.AddressFamily != AddressFamily.InterNetwork)
+        {
+            return false;
+        }
+
+        var b = ip.GetAddressBytes();
+        return b[0] == 10 || (b[0] == 172 && b[1] >= 16 && b[1] <= 31) || (b[0] == 192 && b[1] == 168);
+    }
+
+    /// <summary>Czy dwie listy sieci to te same adresy z tymi samymi prefiksami (kolejność bez znaczenia).</summary>
+    public static bool SameNetworks(IEnumerable<LocalNetwork> a, IEnumerable<LocalNetwork> b)
+    {
+        static HashSet<string> Keys(IEnumerable<LocalNetwork> networks)
+            => networks.Select(n => Normalize(n.Address) + "/" + n.PrefixLength).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        return Keys(a).SetEquals(Keys(b));
+    }
+
+    /// <summary>Adresy z prefiksem, np. „10.0.0.20/24, 192.168.1.7/24” (do zapisania w ustawieniach i porównania po starcie).</summary>
+    public static List<string> Addresses(IEnumerable<LocalNetwork> networks)
+        => networks.Select(n => Normalize(n.Address) + "/" + n.PrefixLength).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(s => s, StringComparer.Ordinal).ToList();
+
+    /// <summary>Karta programu VPN albo Bluetooth (po nazwie i opisie karty w Windows).</summary>
+    internal static bool IsVpnCard(string? name, string? description)
+    {
+        var text = ((name ?? "") + " | " + (description ?? "")).ToLowerInvariant();
+        string[] words =
+        [
+            "vpn", "tap-", "tap adapter", "wireguard", "wintun", "tailscale", "zerotier", "openvpn", "fortinet", "forticlient",
+            "anyconnect", "cisco", "pangp", "globalprotect", "juniper", "pulse secure", "sonicwall", "netextender", "watchguard",
+            "check point", "sophos", "hamachi", "radmin", "nordlynx", "proton", "npcap", "bluetooth", "tunnel",
+        ];
+        return words.Any(text.Contains);
+    }
+
+    /// <summary>Karta maszyn wirtualnych (Hyper-V, WSL, Docker, VirtualBox, VMware) — w sieci biura tylko, gdy ma bramę domyślną.</summary>
+    internal static bool IsVirtualCard(string? name, string? description)
+    {
+        var text = ((name ?? "") + " | " + (description ?? "")).ToLowerInvariant();
+        string[] words = ["virtual", "vethernet", "hyper-v", "vmware", "virtualbox", "vbox", "docker", "wsl"];
+        return words.Any(text.Contains);
+    }
+
+    /// <summary>
     /// Czy adres jest w podsieci jednej z <paramref name="networks"/>. Adresy IPv6 „link-local” (fe80::/10)
     /// z definicji są w tym samym segmencie sieci, więc też przechodzą.
     /// </summary>

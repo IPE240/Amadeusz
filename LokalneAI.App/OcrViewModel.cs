@@ -6,6 +6,7 @@ using System.Text;
 using System.Windows.Input;
 using LokalneAI.Core.Storage;
 using LokalneAI.Harness.Ocr;
+using LokalneAI.Harness.Session;
 using Microsoft.Win32;
 
 namespace LokalneAI.App;
@@ -51,6 +52,7 @@ public sealed class OcrViewModel : ObservableObject
         DownloadCommand = new RelayCommand(DownloadAsync, () => !_busy);
         OpenFolderCommand = new RelayCommand(() => OpenFolder(TessdataPath));
         TestCommand = new RelayCommand(TestOnFileAsync, () => !_busy);
+        ConvertCommand = new RelayCommand(ConvertFilesAsync, () => !_busy);
         RefreshLanguagesStatus();
     }
 
@@ -59,6 +61,12 @@ public sealed class OcrViewModel : ObservableObject
     public RelayCommand OpenFolderCommand { get; }
 
     public RelayCommand TestCommand { get; }
+
+    /// <summary>
+    /// „Zamień pliki na Markdown…”: wybrane pliki Word (.docx), PDF i obrazy zamienia program, bez modelu (<see cref="DocumentConverter"/>),
+    /// i zapisuje obok jako <c>&lt;nazwa&gt;.&lt;rozszerzenie&gt;.md</c> — pliki czytelne dla AI.
+    /// </summary>
+    public RelayCommand ConvertCommand { get; }
 
     /// <summary>Do nagłówka sekcji: „pol+eng · obrót auto · 300 dpi”.</summary>
     public string Summary => Languages + " · obrót " + RotationLabel + " · " + Dpi + " dpi" + (OnPaste ? " · wklejony obrazek → OCR" : "");
@@ -172,7 +180,7 @@ public sealed class OcrViewModel : ObservableObject
 
     /// <summary>
     /// Obrazek ze schowka (PNG): zapis do folderu i OCR z ustawieniami okna. Zwraca blok do wstawienia w pole rozmowy:
-    /// nagłówek z nazwą pliku i pewnością, potem rozpoznany tekst. Błąd OCR też wraca jako tekst (model go nie dostaje —
+    /// nagłówek z nazwą pliku i pewnością, rozpoznany tekst i wiersz końca bloku. Błąd OCR też wraca jako tekst (model go nie dostaje —
     /// użytkownik widzi w polu i usuwa).
     /// </summary>
     public async Task<string> RecognizePastedAsync(byte[] png, string folder)
@@ -190,13 +198,15 @@ public sealed class OcrViewModel : ObservableObject
         try
         {
             var result = await Task.Run(() => new OcrEngine(options).RecognizePng(png));
-            var header = "[obraz wklejony: " + Path.GetFileName(path) + " — OCR " + Math.Round(result.MeanConfidence * 100) + "%, " + result.Words + " słów"
-                + (result.RotationApplied != 0 ? ", obrót " + result.RotationApplied + "°" : "") + "]";
-            return header + "\n" + (result.Text.Length == 0 ? "(nie rozpoznano tekstu)" : result.Text) + "\n\n";
+            // Blok z wierszem końca: przy wysyłaniu sesja oddziela go od polecenia i daje modelowi jako dane, nie polecenie
+            // (adresy z obrazka nie są „od użytkownika” — TurnInput.FromText); znaczniki w samym tekście OCR są rozbrajane.
+            var description = Path.GetFileName(path) + " — OCR " + Math.Round(result.MeanConfidence * 100) + "%, " + result.Words + " słów"
+                + (result.RotationApplied != 0 ? ", obrót " + result.RotationApplied + "°" : "");
+            return TurnInput.PastedImageBlock(description, result.Text.Length == 0 ? "(nie rozpoznano tekstu)" : result.Text);
         }
-        catch (Exception e) when (e is OcrException || e is IOException || e is InvalidOperationException || e is DllNotFoundException)
+        catch (Exception e) when (e is OcrException || e is IOException || e is InvalidOperationException || e is DllNotFoundException || e is System.Reflection.TargetInvocationException || e is TypeInitializationException)
         {
-            return "[obraz wklejony: " + Path.GetFileName(path) + " — OCR nie powiódł się: " + e.Message + "]\n";
+            return TurnInput.PastedImageBlock(Path.GetFileName(path) + " — OCR nie powiódł się: " + e.Message, "");
         }
     }
 
@@ -213,6 +223,80 @@ public sealed class OcrViewModel : ObservableObject
         catch (Exception e) when (e is HttpRequestException || e is IOException || e is TaskCanceledException || e is UnauthorizedAccessException)
         {
             Status = "Nie udało się pobrać danych języków: " + e.Message + " Pliki *.traineddata można też wgrać ręcznie do " + TessdataPath + ".";
+        }
+        finally
+        {
+            _busy = false;
+            CommandManager.InvalidateRequerySuggested();
+            RefreshLanguagesStatus();
+        }
+    }
+
+    private async Task ConvertFilesAsync()
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Zamień na Markdown — wybierz pliki Word, PDF albo obrazy",
+            Filter = "Word, PDF i obrazy|*.docx;*.pdf;*.png;*.jpg;*.jpeg;*.tif;*.tiff;*.bmp|Wszystkie pliki|*.*",
+            Multiselect = true,
+        };
+        if (dialog.ShowDialog() != true || dialog.FileNames.Length == 0)
+        {
+            return;
+        }
+
+        var files = dialog.FileNames.ToList();
+        var existing = files.Select(DocumentConverter.MarkdownPathFor).Where(File.Exists).ToList();
+        if (existing.Count > 0)
+        {
+            var answer = System.Windows.MessageBox.Show(
+                "Pliki .md już istnieją i zostaną zastąpione nowymi:\n\n" + string.Join("\n", existing.Take(10).Select(Path.GetFileName))
+                + (existing.Count > 10 ? "\n… i " + (existing.Count - 10) + " więcej" : "") + "\n\nZastąpić?",
+                "Zamień na Markdown", System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Question, System.Windows.MessageBoxResult.No);
+            if (answer != System.Windows.MessageBoxResult.Yes)
+            {
+                return;
+            }
+        }
+
+        _busy = true;
+        CommandManager.InvalidateRequerySuggested();
+        var report = new StringBuilder();
+        var written = new List<string>();
+        try
+        {
+            for (var i = 0; i < files.Count; i++)
+            {
+                var file = files[i];
+                Status = "Zamieniam " + (i + 1) + " z " + files.Count + ": " + Path.GetFileName(file) + "… (skany i obrazy przez OCR trwają dłużej)";
+                try
+                {
+                    var folder = Path.GetDirectoryName(file) ?? "";
+                    var options = ToOptions(_settings, [folder], folder);
+                    var (output, summary) = await Task.Run(() =>
+                    {
+                        var converter = new DocumentConverter(options);
+                        var conversion = converter.Convert(file);
+                        var target = DocumentConverter.MarkdownPathFor(file);
+                        File.WriteAllText(target, conversion.Markdown, new UTF8Encoding(false));
+                        return (target, conversion.Summary());
+                    });
+                    written.Add(output);
+                    report.Append("✓ ").Append(Path.GetFileName(file)).Append(" → ").Append(Path.GetFileName(output)).Append(": ").Append(summary).Append('\n');
+                }
+                catch (Exception e) when (e is OcrException || e is IOException || e is UnauthorizedAccessException || e is InvalidOperationException
+                                          || e is DllNotFoundException || e is System.Reflection.TargetInvocationException || e is TypeInitializationException
+                                          || e is System.IO.InvalidDataException || e is System.Xml.XmlException)
+                {
+                    report.Append("✗ ").Append(Path.GetFileName(file)).Append(": ").Append(e.Message).Append('\n');
+                }
+            }
+
+            Status = (written.Count == files.Count ? "Gotowe: " : "Zapisano " + written.Count + " z " + files.Count + ": ") + "pliki .md leżą obok źródeł.\n" + report.ToString().TrimEnd();
+            if (written.Count > 0)
+            {
+                Process.Start(new ProcessStartInfo("explorer.exe", "/select,\"" + written[0] + "\"") { UseShellExecute = true });
+            }
         }
         finally
         {
@@ -261,7 +345,7 @@ public sealed class OcrViewModel : ObservableObject
 
             Status = preview.ToString();
         }
-        catch (Exception e) when (e is OcrException || e is IOException || e is InvalidOperationException || e is DllNotFoundException)
+        catch (Exception e) when (e is OcrException || e is IOException || e is InvalidOperationException || e is DllNotFoundException || e is System.Reflection.TargetInvocationException || e is TypeInitializationException)
         {
             Status = "Błąd OCR: " + e.Message;
         }

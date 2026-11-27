@@ -32,7 +32,7 @@
             <RowDefinition Height="26" />
         </Grid.RowDefinitions>
 
-        <!-- Pasek tytułu: nazwa, karty (Czat, Code, Ustawienia) i przyciski okna -->
+        <!-- Pasek tytułu: nazwa, karty (Czat, Code, Whiteboard, Ustawienia) i przyciski okna -->
         <DockPanel x:Name="TitleBar" Background="{StaticResource AccentDarkBrush}">
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                 <Button Style="{StaticResource CaptionButton}" Content="&#xE921;" Click="Minimize_Click" ToolTip="Minimalizuj" />
@@ -46,6 +46,7 @@
                      SelectedIndex="{Binding SelectedIndex, ElementName=Tabs, Mode=TwoWay}">
                 <ListBoxItem Content="Czat" ToolTip="Rozmowa z modelem" />
                 <ListBoxItem Content="Code" ToolTip="Asystent, który wykonuje polecenia: Tekla, baza CDE, pliki, PowerShell" />
+                <ListBoxItem Content="Whiteboard" ToolTip="Tablica: rysuj, pisz, wklejaj zrzuty (Capture) i pytaj — Amadeusz odpowiada i rysuje na swojej warstwie" />
                 <ListBoxItem Content="Ustawienia" ToolTip="Gdzie liczyć, udostępnianie w sieci, kolejka, parametry czatu" />
             </ListBox>
             <!-- Temperatura karty komputera, który liczy: ostatnie 2 minuty i bieżąca wartość (bez kliknięć — pasek dalej przesuwa okno). -->
@@ -185,6 +186,18 @@
                                                         <StackPanel>
                                                             <TextBlock Text="Ty" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource AccentDarkBrush}" />
                                                             <TextBox Text="{Binding Question, Mode=OneWay}" Style="{StaticResource ReadOnlyText}" />
+                                                            <TextBlock Text="{Binding ImagesNote}" FontSize="11" Foreground="{StaticResource MutedBrush}" Margin="0,2,0,0"
+                                                                       ToolTip="Wklejone obrazy poszły do modelu razem z pytaniem (model widzi obrazy)">
+                                                                <TextBlock.Style>
+                                                                    <Style TargetType="TextBlock">
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding ImagesNote}" Value="{x:Null}">
+                                                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </TextBlock.Style>
+                                                            </TextBlock>
                                                         </StackPanel>
                                                     </Border>
                                                     <Border Background="{StaticResource TileBrush}" BorderBrush="{StaticResource RowLineBrush}" BorderThickness="1" CornerRadius="6" Padding="12,8" Margin="0,8,0,0">
@@ -225,7 +238,40 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <!-- Obrazki wklejone do pytania, które pójdą do modelu (model widzi obrazy): miniatura i „×”. -->
+                            <ItemsControl ItemsSource="{Binding PendingImages}" Grid.ColumnSpan="2" Margin="0,0,0,6">
+                                <ItemsControl.Style>
+                                    <Style TargetType="ItemsControl">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding PendingImages.Count}" Value="0">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </ItemsControl.Style>
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type hw:PendingImage}">
+                                        <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="4" Padding="4" Margin="0,0,6,0"
+                                                ToolTip="Ten obraz pójdzie do modelu razem z pytaniem (model widzi obrazy); tekst z OCR jest w polu.">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Image Source="{Binding Thumbnail}" MaxHeight="44" MaxWidth="80" Stretch="Uniform" />
+                                                <TextBlock Text="{Binding Name}" Margin="6,0,4,0" VerticalAlignment="Center" FontSize="11" Foreground="{StaticResource MutedBrush}" />
+                                                <Button Content="×" Padding="5,0" VerticalAlignment="Center" Click="RemovePendingImage_Click" ToolTip="Nie wysyłaj tego obrazu" />
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <Grid Grid.Row="1">
                                 <TextBox x:Name="QuestionBox" Text="{Binding Question, UpdateSourceTrigger=PropertyChanged}"
                                          AcceptsReturn="True" TextWrapping="Wrap" MinHeight="72" MaxHeight="220"
                                          VerticalScrollBarVisibility="Auto"
@@ -244,7 +290,7 @@
                                     </TextBlock.Style>
                                 </TextBlock>
                             </Grid>
-                            <StackPanel Grid.Column="1" Margin="10,0,0,0">
+                            <StackPanel Grid.Column="1" Grid.Row="1" Margin="10,0,0,0">
                                 <Button Content="Wyślij" Command="{Binding SendCommand}" Style="{StaticResource PrimaryButton}"
                                         Width="120" Height="36" />
                                 <Button Content="Stop" Command="{Binding StopCommand}" Width="120" Margin="0,8,0,0"
@@ -268,26 +314,92 @@
                     <local:HarnessView x:Name="CodeView" />
                 </TabItem>
 
+                <!-- ===== Whiteboard: tablica z poleceniem pod spodem i odpowiedziami jak w Code ===== -->
+                <TabItem x:Name="WhiteboardTab" Header="Whiteboard">
+                    <local:WhiteboardView x:Name="Whiteboard" />
+                </TabItem>
+
                 <!-- ===== Ustawienia ===== -->
                 <TabItem x:Name="SettingsTab" Header="Ustawienia">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,6,0">
                         <StackPanel x:Name="SettingsPanel">
                             <!-- Gdzie liczyć -->
-                            <Expander x:Name="SectionCompute" Style="{StaticResource PanelExpander}" Header="Gdzie liczyć" Tag="{Binding ComputeWhereText}">
+                            <Expander x:Name="SectionCompute" Style="{StaticResource PanelExpander}" Header="Gdzie liczyć" Tag="{Binding ComputeSummary}">
                                 <StackPanel>
                                     <TextBlock Style="{StaticResource Note}" Margin="0,0,0,8"
-                                               Text="Dotyczy czatu, zakładki Code i programów, które łączą się przez LokalneAI. Twoja rozmowa (kontekst) zostaje na tym komputerze; wybrany komputer tylko liczy odpowiedź i niczego nie zapisuje." />
-                                    <RadioButton Content="Na tym komputerze" IsChecked="{Binding Network.ComputeHere}" Margin="0,0,0,6" />
-                                    <WrapPanel>
-                                        <RadioButton Content="Na innym komputerze w sieci:" IsChecked="{Binding Network.ComputeElsewhere}" VerticalAlignment="Center" />
-                                        <TextBox Width="230" Margin="8,0,0,0"
-                                                 Text="{Binding Network.RemoteAddress, UpdateSourceTrigger=PropertyChanged}"
-                                                 ToolTip="Nazwa komputera (np. PC-ODS12) albo adres IP (np. 10.0.0.50). Port tylko wtedy, gdy inny niż 11435 (10.0.0.50:12000)." />
-                                        <Button Content="Połącz" Command="{Binding Network.ConnectCommand}" Margin="8,0,0,0"
-                                                ToolTip="Sprawdza, czy tamten komputer ma LokalneAI i udostępnia model, i od razu przełącza liczenie" />
+                                               Text="Dotyczy czatu, zakładki Code i programów, które łączą się przez LokalneAI. Pole z lewej: na tym komputerze wolno liczyć. Kółko „główny”: tam zapytania idą w pierwszej kolejności. Gdy główny jest zajęty długim zadaniem, zapytanie nie czeka i niczego nie przerywa — liczy je wolny zaznaczony komputer, który je obsłuży (ma model, mieści go w karcie i przyjmuje taki kontekst). Z zaznaczonych komputerów korzystają też podagenci zakładki Code. Twoja rozmowa zostaje na tym komputerze; inne tylko liczą odpowiedź i niczego nie zapisują." />
+                                    <Grid Margin="0,0,0,2">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="30" />
+                                            <ColumnDefinition Width="64" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="licz" FontSize="11" Foreground="{StaticResource MutedBrush}" />
+                                        <TextBlock Grid.Column="1" Text="główny" FontSize="11" Foreground="{StaticResource MutedBrush}" />
+                                        <TextBlock Grid.Column="2" Text="komputer" FontSize="11" Foreground="{StaticResource MutedBrush}" />
+                                    </Grid>
+                                    <ItemsControl ItemsSource="{Binding Agents.Rows}" Focusable="False">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Grid Margin="0,0,0,6">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="30" />
+                                                        <ColumnDefinition Width="64" />
+                                                        <ColumnDefinition Width="*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <CheckBox Grid.Column="0" IsChecked="{Binding Enabled}" IsEnabled="{Binding CanToggle}" VerticalAlignment="Center"
+                                                              ToolTip="Wolno liczyć na tym komputerze: zamiast zajętego głównego i dla podagentów. Głównego nie da się odznaczyć. Nowy komputer: zaznaczenie najpierw pokaże pełny odcisk jego certyfikatu do porównania z tamtym komputerem." />
+                                                    <RadioButton Grid.Column="1" IsChecked="{Binding IsMain, Mode=OneWay}" Command="{Binding MakeMainCommand}" VerticalAlignment="Center"
+                                                                 ToolTip="Komputer główny: tu idą zapytania w pierwszej kolejności. Nowy komputer program najpierw sprawdzi, pokaże odcisk certyfikatu do porównania i zapyta o jego hasło dla gości." />
+                                                    <WrapPanel Grid.Column="2">
+                                                        <TextBlock Text="Ten komputer" FontWeight="SemiBold" Width="230" VerticalAlignment="Center"
+                                                                   Visibility="{Binding IsThisComputer, Converter={StaticResource BoolToVis}}" />
+                                                        <TextBox Width="230" Text="{Binding Address, UpdateSourceTrigger=LostFocus}" VerticalAlignment="Center"
+                                                                 Visibility="{Binding IsOther, Converter={StaticResource BoolToVis}}"
+                                                                 ToolTip="Nazwa komputera (np. PC-ODS12) albo adres IP (np. 10.0.0.50). Port tylko wtedy, gdy inny niż 11435 (10.0.0.50:12000). Zapis po wyjściu z pola." />
+                                                        <Button Content="Sprawdź" Margin="8,0,0,0" Padding="10,2" MinHeight="24" Command="{Binding CheckCommand}"
+                                                                Visibility="{Binding IsOther, Converter={StaticResource BoolToVis}}"
+                                                                ToolTip="Pyta bramę tamtego komputera o kartę, model domyślny, kontekst, czy jest zajęty i czy ma wczytany model" />
+                                                        <Button Content="×" Width="28" Margin="6,0,0,0" Padding="0" FontSize="15" Command="{Binding RemoveCommand}"
+                                                                Visibility="{Binding IsOther, Converter={StaticResource BoolToVis}}" ToolTip="Usuń komputer z listy" />
+                                                        <TextBlock Text="{Binding State}" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap" MaxWidth="560">
+                                                            <TextBlock.Style>
+                                                                <Style TargetType="TextBlock">
+                                                                    <Setter Property="Foreground" Value="{StaticResource GoodBrush}" />
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding StateIsError}" Value="True">
+                                                                            <Setter Property="Foreground" Value="{StaticResource BadBrush}" />
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding StateIsPending}" Value="True">
+                                                                            <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </TextBlock.Style>
+                                                        </TextBlock>
+                                                    </WrapPanel>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <WrapPanel Margin="0,2,0,0">
+                                        <Button Content="+" Width="36" FontSize="15" Padding="0,1" Command="{Binding Agents.AddCommand}" ToolTip="Dodaj komputer do listy" />
                                         <Button Content="Szukaj w sieci" Command="{Binding Network.FindCommand}" Margin="8,0,0,0"
                                                 ToolTip="Pokazuje komputery z tej podsieci, które udostępniają model" />
                                     </WrapPanel>
+                                    <TextBlock Text="{Binding Network.LastComputedText}" TextWrapping="Wrap" Margin="0,8,0,0" FontSize="12"
+                                               ToolTip="Gdzie policzono ostatnie zapytania z tego komputera, osobno dla każdego programu (nagłówek X-LokalneAI-Liczyl bramy)">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Network.LastComputedText}" Value="">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
                                     <TextBlock Text="{Binding Network.RemoteDescription}" TextWrapping="Wrap" Margin="0,8,0,0">
                                         <TextBlock.Style>
                                             <Style TargetType="TextBlock">
@@ -318,16 +430,16 @@
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
                                                 <DockPanel Margin="0,2">
-                                                    <Button DockPanel.Dock="Right" Content="Użyj" Padding="10,2" MinHeight="24"
-                                                            Command="{Binding DataContext.Network.UsePeerCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                            CommandParameter="{Binding}" />
+                                                    <Button DockPanel.Dock="Right" Content="Dodaj" Padding="10,2" MinHeight="24"
+                                                            Command="{Binding DataContext.Network.AddPeerCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                            CommandParameter="{Binding}" ToolTip="Dopisuje komputer do listy — odznaczony: nazwę i kartę podaje on sam. Liczyć zacznie po zaznaczeniu „licz” i porównaniu odcisku certyfikatu." />
                                                     <TextBlock Text="{Binding Summary}" VerticalAlignment="Center" />
                                                 </DockPanel>
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
                                     <TextBlock Style="{StaticResource Note}" Margin="0,8,0,0"
-                                               Text="Treść zapytań idzie przez sieć biura bez szyfrowania (jak pliki na dysku sieciowym). Nie wybieraj innego komputera do pytań o dane, których jego właściciel nie powinien widzieć." />
+                                               Text="Połączenie z innym komputerem jest szyfrowane (HTTPS) i wymaga jego hasła dla gości — program zapyta o nie przy wyborze głównego albo wpisz je w Menedżerze poświadczeń (typ „Amadeusz”). Nowy komputer najpierw potwierdzasz: zaznaczenie „licz” albo „główny” pokazuje pełny odcisk jego certyfikatu — porównaj go z Ustawieniami → Udostępnianie na tamtym komputerze; dopiero „Tak” wpuszcza tam zapytania i hasło. Tamten komputer widzi treść zapytań, bo je liczy: nie zaznaczaj komputera, którego właściciel nie powinien widzieć Twoich pytań. Najszybciej jest z modelem „domyślny” na liście modeli: każdy komputer liczy wtedy swoim modelem domyślnym, który ma już w pamięci karty. Podagent nie widzi rozmowy — dostaje tylko zadanie; w trakcie widać go na kafelku nad polem polecenia (z przyciskiem Przerwij)." />
                                 </StackPanel>
                             </Expander>
 
@@ -493,7 +605,20 @@
                             <Expander x:Name="SectionSkills" Style="{StaticResource PanelExpander}" Header="Umiejętności" Tag="{Binding Skills.Summary}">
                                 <StackPanel>
                                     <TextBlock Style="{StaticResource Note}" Margin="0,0,0,8"
-                                               Text="Umiejętność to folder w „profile” obok programu (polecenia, wiedza, przykłady). „Źródła wiedzy…” — repozytoria, z których dokumentacja pobiera się sama (co 6 godzin przy użyciu), i pliki na dysku, np. wspólny glosariusz biura. „Aktualizuj” pobiera dokumentację od razu." />
+                                               Text="Umiejętność to folder z poleceniami, wiedzą i przykładami. Umiejętności z instalatora leżą obok programu i są tylko do odczytu; własne — w Twoim folderze („Otwórz folder umiejętności”) i działają jako wiedza i zasady (poleceń własnych umiejętności program nie wykonuje). „Źródła wiedzy…” — repozytoria, z których dokumentacja pobiera się sama (co 6 godzin przy użyciu) do Twojego folderu wiedzy, i pliki na dysku, np. wspólny glosariusz biura. „Aktualizuj” pobiera dokumentację od razu." />
+                                    <TextBlock Text="{Binding Skills.LocationsText}" Margin="0,0,0,8" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" />
+                                    <!-- Policjant od gita i pominięte własne umiejętności: widać tylko, gdy jest co zgłosić. -->
+                                    <TextBlock Text="{Binding Skills.Warning}" Margin="0,0,0,8" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{StaticResource BadBrush}">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Skills.Warning}" Value="">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
                                     <ItemsControl ItemsSource="{Binding Skills.Rows}" Focusable="False">
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
@@ -507,7 +632,10 @@
                                                             <Button Content="Aktualizuj" Padding="8,2" Margin="6,0,0,0" Command="{Binding SyncCommand}"
                                                                     ToolTip="Pobiera teraz nowe wersje dokumentacji z repozytoriów tej umiejętności" />
                                                         </StackPanel>
-                                                        <TextBlock DockPanel.Dock="Left" Text="{Binding Name}" Width="110" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                                        <StackPanel DockPanel.Dock="Left" Width="110" VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                                            <TextBlock Text="{Binding Origin}" FontSize="12" Foreground="{StaticResource MutedBrush}" ToolTip="{Binding OriginTip}" />
+                                                        </StackPanel>
                                                         <StackPanel VerticalAlignment="Center">
                                                             <TextBlock Text="{Binding Description}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Description}" />
                                                             <TextBlock Text="{Binding SourcesSummary}" FontSize="12" Foreground="{StaticResource MutedBrush}" />
@@ -521,7 +649,9 @@
                                         <Button Content="Aktualizuj wszystkie" Padding="8,2" Command="{Binding Skills.SyncAllCommand}"
                                                 ToolTip="Pobiera dokumentację wszystkich umiejętności, które mają źródła w repozytoriach" />
                                         <Button Content="Otwórz folder umiejętności" Padding="8,2" Margin="8,0,0,0" Command="{Binding Skills.OpenRootCommand}"
-                                                ToolTip="{Binding Skills.SkillsRoot}" />
+                                                ToolTip="{Binding Skills.SkillsRoot, StringFormat='Folder Twoich własnych umiejętności (tworzony przy pierwszym otwarciu): {0}'}" />
+                                        <Button Content="Jak dodać nowe umiejętności" Padding="8,2" Margin="8,0,0,0" Command="{Binding Skills.HowToCommand}"
+                                                ToolTip="Otwiera w przeglądarce instrukcję krok po kroku: folder własnych umiejętności, pliki, własne notatki do umiejętności z instalatora" />
                                     </WrapPanel>
                                     <TextBlock Text="{Binding Skills.Status}" Margin="0,8,0,0" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" />
                                 </StackPanel>
@@ -615,7 +745,7 @@
                             </Expander>
 
                             <!-- OCR: Tesseract skryptem (umiejętność „ocr”, PDF w „office”, obrazek wklejony do pola rozmowy) -->
-                            <Expander x:Name="SectionOcr" Style="{StaticResource PanelExpander}" Header="OCR" Tag="{Binding Ocr.Summary}">
+                            <Expander x:Name="SectionOcr" Style="{StaticResource PanelExpander}" Header="OCR i czytanie plików" Tag="{Binding Ocr.Summary}">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto" />
@@ -670,6 +800,8 @@
                                         <Button Content="Otwórz folder" Padding="8,2" Margin="6,0,0,0" Command="{Binding Ocr.OpenFolderCommand}" ToolTip="{Binding Ocr.TessdataPath}" />
                                         <Button Content="Próba na pliku…" Padding="8,2" Margin="6,0,0,0" Command="{Binding Ocr.TestCommand}"
                                                 ToolTip="Wybierz obraz albo PDF (pierwsza strona) i zobacz, co rozpoznaje OCR z tymi ustawieniami" />
+                                        <Button Content="Zamień pliki na Markdown…" Padding="8,2" Margin="6,0,0,0" Command="{Binding Ocr.ConvertCommand}"
+                                                ToolTip="Bez AI: wybrane pliki Word (.docx), PDF i obrazy (PNG, JPG, TIFF, BMP — przez OCR) program zapisuje obok jako &lt;nazwa&gt;.&lt;rozszerzenie&gt;.md, czytelne dla modeli. To samo w rozmowie: umiejętność „czytanie”." />
                                     </WrapPanel>
                                     <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding Ocr.LanguagesStatus}" Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" />
                                     <TextBox Grid.Row="6" Grid.ColumnSpan="2" Text="{Binding Ocr.Status, Mode=OneWay}" Margin="0,8,0,0" IsReadOnly="True" BorderThickness="0" Background="Transparent"
@@ -680,24 +812,105 @@
                             <!-- Udostępnianie -->
                             <Expander x:Name="SectionShare" Style="{StaticResource PanelExpander}" Header="Udostępnianie tego komputera" Tag="{Binding Network.ShareSummary}">
                                 <StackPanel>
-                                    <CheckBox Content="Pozwalaj na przeliczanie zapytań z innych komputerów (tylko z tej samej podsieci)"
+                                    <CheckBox Content="Pozwalaj na przeliczanie zapytań z innych komputerów (tylko z tej samej podsieci, z hasłem gościa, szyfrowane)"
                                               IsChecked="{Binding Network.ShareOnLan}" FontWeight="SemiBold" />
+                                    <TextBlock Text="{Binding Network.ShareNotice}" TextWrapping="Wrap" Margin="0,6,0,0" Foreground="{StaticResource BadBrush}">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Network.ShareNotice}" Value="">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                    <DockPanel Margin="0,6,0,0" Visibility="{Binding Network.HasOllamaExposure, Converter={StaticResource BoolToVis}}">
+                                        <Button DockPanel.Dock="Right" Content="Sprawdź ponownie" Command="{Binding Network.RecheckOllamaCommand}" Margin="10,0,0,0" VerticalAlignment="Top"
+                                                ToolTip="Po usunięciu zmiennej OLLAMA_HOST i ponownym uruchomieniu Ollamy (ikona lamy → Quit Ollama, potem uruchom ją znowu)" />
+                                        <TextBlock Text="{Binding Network.OllamaExposureText}" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{StaticResource BadBrush}" />
+                                    </DockPanel>
                                     <TextBlock Text="{Binding Network.GatewayText}" TextWrapping="Wrap" Margin="0,6,0,0" Foreground="{StaticResource TextBrush}" />
+                                    <WrapPanel Margin="0,8,0,0">
+                                        <TextBlock Text="Hasło dla gości" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <PasswordBox x:Name="GuestPasswordBox" Width="180" VerticalContentAlignment="Center"
+                                                     ToolTip="Hasło, na które ten komputer wpuszcza inne komputery — inne niż hasło do Windows i pulpitu zdalnego, bo dostają je koledzy. Zapis w Menedżerze poświadczeń Windows; hasło nie wraca do okna." />
+                                        <Button Content="Wylosuj hasło" Click="GenerateGuestPassword_Click" Margin="8,0,0,0"
+                                                ToolTip="Wpisuje w pole mocne hasło (20 znaków bez łatwych do pomylenia) i pokazuje je raz do skopiowania. Zapisuje dopiero „Zapisz hasło”." />
+                                        <Button Content="Zapisz hasło" Click="SaveGuestPassword_Click" Margin="6,0,0,0" />
+                                        <Button Content="Usuń" Click="RemoveGuestPassword_Click" Margin="6,0,0,0"
+                                                ToolTip="Bez hasła brama nikogo nie wpuszcza — udostępnianie się wyłączy" />
+                                    </WrapPanel>
+                                    <TextBlock Text="{Binding Network.GuestPasswordState}" TextWrapping="Wrap" Margin="0,4,0,0" FontSize="12">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Foreground" Value="{StaticResource BadBrush}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Network.HasGuestPassword}" Value="True">
+                                                        <Setter Property="Foreground" Value="{StaticResource GoodBrush}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                    <TextBlock Text="{Binding Network.CertificateText}" TextWrapping="Wrap" Margin="0,4,0,0">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock" BasedOn="{StaticResource Note}">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Network.CertificateText}" Value="">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
                                     <WrapPanel Margin="0,8,0,0">
                                         <TextBlock Text="Port" VerticalAlignment="Center" Margin="0,0,6,0" />
                                         <TextBox Width="70" Text="{Binding Network.PortText, UpdateSourceTrigger=LostFocus}"
                                                  ToolTip="Ten sam na wszystkich komputerach biura (domyślnie 11435). Zmiana wymaga ponownego otwarcia portu w zaporze." />
-                                        <TextBlock Text="Największy kontekst dla innych" VerticalAlignment="Center" Margin="18,0,6,0" />
+                                        <TextBlock Text="Kontekst tego komputera" VerticalAlignment="Center" Margin="18,0,6,0" />
                                         <ComboBox Width="90" ItemsSource="{Binding Network.ContextChoices}" SelectedItem="{Binding Network.MaxContextForOthers}"
-                                                  ToolTip="Dłuższy kontekst zajmuje więcej pamięci karty. Zapytanie z dłuższym dostaje czytelny błąd, nie jest obcinane." />
+                                                  ToolTip="Stały kontekst zapytań z modelem „domyślny” i największy, jaki mogą zamówić inne komputery. Dłuższy zajmuje więcej pamięci karty. Zapytanie z dłuższym dostaje czytelny błąd, nie jest obcinane." />
+                                        <TextBlock Text="Gniazda" VerticalAlignment="Center" Margin="18,0,6,0" />
+                                        <ComboBox Width="70" ItemsSource="{Binding Network.SlotChoices}" SelectedItem="{Binding Network.SlotsChoice}"
+                                                  ToolTip="Ile zapytań naraz liczy Ollama tego komputera. „auto”: 1 poniżej 12 GB pamięci karty, 2 od 12 GB, 4 od 24 GB. Model jest wczytany raz; każde gniazdo dokłada pamięć na własny kontekst." />
                                     </WrapPanel>
+                                    <TextBlock Text="{Binding Network.SlotsNotice}" TextWrapping="Wrap" Margin="0,4,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" />
+                                    <WrapPanel Margin="0,8,0,0">
+                                        <TextBlock Text="Model domyślny" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <ComboBox Width="330" ItemsSource="{Binding Network.PreferredModelChoices}" SelectedItem="{Binding Network.PreferredModelChoice}"
+                                                  ToolTip="Tym modelem ten komputer liczy zapytania z modelem „domyślny” — własne i innych komputerów — zawsze z kontekstem tego komputera, więc Ollama niczego nie przeładowuje. „z listy umiejętności”: bierze pierwszy model z listy umiejętności pytającego, jaki tu jest." />
+                                    </WrapPanel>
+                                    <Expander Margin="0,8,0,0" IsExpanded="False">
+                                        <Expander.Header>
+                                            <TextBlock>
+                                                <Run Text="Modele, które wolno liczyć innym komputerom: " /><Run Text="{Binding Network.AllowedSummary, Mode=OneWay}" />
+                                            </TextBlock>
+                                        </Expander.Header>
+                                        <StackPanel Margin="20,6,0,0">
+                                            <ItemsControl ItemsSource="{Binding Network.AllowedModels}">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <WrapPanel />
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <CheckBox Content="{Binding Display}" IsChecked="{Binding IsAllowed}" Width="300" Margin="0,2,8,2" ToolTip="{Binding Name}" />
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                            <TextBlock Style="{StaticResource Note}" Margin="0,4,0,0"
+                                                       Text="Wszystkie zaznaczone = bez ograniczeń (także modele pobrane później). Model domyślny jest dozwolony zawsze. Mniej modeli = mniej przeładowań karty przez cudze zapytania." />
+                                        </StackPanel>
+                                    </Expander>
                                     <DockPanel Margin="0,8,0,0">
                                         <Button DockPanel.Dock="Right" Content="Otwórz port w zaporze…" Command="{Binding Network.FirewallCommand}" Margin="10,0,0,0" VerticalAlignment="Top"
                                                 ToolTip="Jednorazowo, wymaga zgody administratora: reguła tylko dla podsieci i tylko w sieciach prywatnych/domenowych" />
                                         <TextBlock Text="{Binding Network.FirewallText}" TextWrapping="Wrap" Foreground="{StaticResource TextBrush}" VerticalAlignment="Center" />
                                     </DockPanel>
                                     <TextBlock Style="{StaticResource Note}" Margin="0,8,0,0"
-                                               Text="Zapytania z tego komputera mają pierwszeństwo; zapytanie innego komputera po minucie czekania wraca do zwykłej kolejności. Inni nie mogą pobierać ani usuwać modeli. Treści cudzych zapytań nie są nigdzie zapisywane; w kolejce widać tylko, kto, czym i kiedy pyta." />
+                                               Text="Inne komputery łączą się szyfrowanym połączeniem (HTTPS, TLS 1.2/1.3, certyfikat tego komputera) i tylko z hasłem gościa; 5 złych haseł z jednego komputera = 10 minut przerwy. Hasło dla gości ma być inne niż hasło do Windows i pulpitu zdalnego — dostają je koledzy. Brama słucha tylko na kartach sieci lokalnej (nie przez VPN), a zmiana adresu sieciowego wyłącza udostępnianie — trzeba je włączyć ponownie. Zapytania z tego komputera mają pierwszeństwo; zapytanie innego komputera po minucie czekania wraca do zwykłej kolejności. Inni nie mogą pobierać ani usuwać modeli ani zmieniać sposobu ich wczytania; ich odpowiedź ma najwyżej 4096 tokenów, a liczenie — najwyżej 10 minut. Ollama musi słuchać tylko na tym komputerze (127.0.0.1): gdy jest widoczna w sieci, udostępnianie się nie włączy. Treści cudzych zapytań nie są nigdzie zapisywane; w kolejce widać tylko, kto, czym i kiedy pyta." />
                                 </StackPanel>
                             </Expander>
 
@@ -809,6 +1022,52 @@
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
+                                    <!-- Liczniki tokenów: ile model tego PC przeczytał i napisał dla każdego komputera -->
+                                    <DockPanel Margin="0,12,0,0" LastChildFill="False">
+                                        <TextBlock DockPanel.Dock="Left" Text="Tokeny policzone na tym komputerze" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                        <TextBlock DockPanel.Dock="Left" Text="{Binding Network.TokensSince}" Margin="8,0,0,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                                        <Button DockPanel.Dock="Right" Content="Resetuj" Padding="10,2" MinHeight="24" Command="{Binding Network.ResetTokensCommand}"
+                                                ToolTip="Zeruje liczniki wszystkich komputerów i zaczyna liczyć od teraz." />
+                                    </DockPanel>
+                                    <TextBlock Style="{StaticResource Note}" Margin="0,2,0,0"
+                                               Text="Dokładne liczby z Ollamy: przeczytane (prompt, także część z pamięci podręcznej) i napisane przez model. Gdy ten PC liczy na innym komputerze („Gdzie liczyć”), jego tokeny widać w kolejce tamtego komputera." />
+                                    <TextBlock Text="Jeszcze nic nie policzono." Margin="0,4,0,0" Foreground="{StaticResource MutedBrush}"
+                                               Visibility="{Binding Network.HasNoTokens, Converter={StaticResource BoolToVis}}" />
+                                    <ItemsControl ItemsSource="{Binding Network.Tokens}" Margin="0,4,0,0">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate DataType="{x:Type local:TokenRow}">
+                                                <Grid Margin="0,2">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="240" />
+                                                        <ColumnDefinition Width="120" />
+                                                        <ColumnDefinition Width="150" />
+                                                        <ColumnDefinition Width="150" />
+                                                        <ColumnDefinition Width="120" />
+                                                        <ColumnDefinition Width="*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <Grid.Style>
+                                                        <Style TargetType="Grid">
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsSum}" Value="True">
+                                                                    <Setter Property="TextElement.FontWeight" Value="SemiBold" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Grid.Style>
+                                                    <TextBlock Text="{Binding Who}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                                    <TextBlock Grid.Column="1" Text="{Binding RequestsText}" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                                                    <TextBlock Grid.Column="2" VerticalAlignment="Center">
+                                                        <Run Text="czytał " Foreground="{StaticResource MutedBrush}" /><Run Text="{Binding PromptText, Mode=OneWay}" />
+                                                    </TextBlock>
+                                                    <TextBlock Grid.Column="3" VerticalAlignment="Center">
+                                                        <Run Text="pisał " Foreground="{StaticResource MutedBrush}" /><Run Text="{Binding OutputText, Mode=OneWay}" />
+                                                    </TextBlock>
+                                                    <TextBlock Grid.Column="4" Text="{Binding TotalText}" VerticalAlignment="Center" />
+                                                    <TextBlock Grid.Column="5" Text="{Binding LastText}" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" FontSize="12" />
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
                                     <ItemsControl ItemsSource="{Binding Network.Activity}" Margin="0,8,0,0" MaxHeight="140">
                                         <ItemsControl.Template>
                                             <ControlTemplate>
@@ -837,6 +1096,7 @@
                                         <RowDefinition Height="Auto" />
                                         <RowDefinition Height="Auto" />
                                         <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
                                     </Grid.RowDefinitions>
                                     <TextBlock Grid.Row="1" Text="Polecenie systemowe" Margin="0,4,12,0" VerticalAlignment="Top" />
                                     <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding SystemPrompt, UpdateSourceTrigger=PropertyChanged}"
@@ -853,6 +1113,15 @@
                                         <CheckBox Content="Zapisuj historię na tym PC" IsChecked="{Binding SaveHistory}"
                                                   VerticalAlignment="Center" Margin="18,0,0,0" ToolTip="{Binding HistoryPath}" />
                                     </WrapPanel>
+                                    <TextBlock Grid.Row="3" Text="Diagnostyka" Margin="0,10,12,0" VerticalAlignment="Top" />
+                                    <StackPanel Grid.Row="3" Grid.Column="1" Margin="0,10,0,0">
+                                        <CheckBox VerticalAlignment="Center"
+                                                  Content="Pokaż tokeny i czasy przy wpisach w zakładce Code" IsChecked="{Binding ShowTokens}"
+                                                  ToolTip="Przy każdym wpisie rozmowy: ile tokenów przeczytał i napisał model (dokładnie, z Ollamy), skład promptu, czas pisania pytania, myślenia, pisania odpowiedzi, narzędzi i kolejki. W szerokim oknie z prawej strony wpisu. Przy włączonym jedno dodatkowe krótkie zapytanie na sesję liczy tokeny samych zasad i narzędzi." />
+                                        <CheckBox VerticalAlignment="Center" Margin="0,6,0,0"
+                                                  Content="Pokaż kroki modelu w zakładce Code (wpis „Krok N” po każdej odpowiedzi modelu)" IsChecked="{Binding ShowSteps}"
+                                                  ToolTip="Jedno polecenie to pętla: model zwraca krok (wywołania narzędzi, odpowiedź albo pytanie), program wykonuje narzędzia i odsyła wyniki — aż do odpowiedzi albo limitu kroków. Włączone: każdy krok widać w rozmowie (nazwy wywołań, plan; surowy JSON w szczegółach), także w przebiegu podagentów. Ten sam przełącznik jest nad rozmową w zakładce Code. Wpisy zapisują się zawsze — to tylko widok." />
+                                    </StackPanel>
                                 </Grid>
                             </Expander>
 
@@ -866,6 +1135,12 @@
                                                  ToolTip="Zwykle http://127.0.0.1:11434. Tu liczy ten komputer — także zapytania innych, gdy udostępniasz." />
                                     </WrapPanel>
                                     <TextBlock Style="{StaticResource Note}" Margin="0,8,0,0" Text="{Binding GatewayHint}" />
+                                    <WrapPanel Margin="0,10,0,0">
+                                        <CheckBox Content="Sprawdzaj nowe wersje Ollamy (raz dziennie, GitHub)" IsChecked="{Binding OllamaUpdateCheck}" VerticalAlignment="Center"
+                                                  ToolTip="Okienko, gdy jest nowsza Ollama albo gdy zainstalowana wersja jest inna niż ta, z którą Amadeusz był sprawdzany" />
+                                        <Button Content="Sprawdź teraz" Command="{Binding CheckOllamaUpdateCommand}" Margin="12,0,0,0" />
+                                    </WrapPanel>
+                                    <TextBlock Style="{StaticResource Note}" Margin="0,6,0,0" Text="{Binding OllamaVersionText}" TextWrapping="Wrap" />
                                 </StackPanel>
                             </Expander>
                         </StackPanel>
