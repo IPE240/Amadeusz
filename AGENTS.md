@@ -28,7 +28,7 @@ do modelu przez bramę, podpięcie programu, umiejętność bez klikania, odczyt
 | `LokalneAI.App` | okno `LokalneAI.exe`: zakładki Czat, Code (asystent z uprawnieniami), Whiteboard (`WhiteboardView`: tablica, `CaptureWindow`, sesja przez `HarnessView.CreateBoardSession`) i Ustawienia (Gdzie liczyć — jedna lista komputerów z polem „licz” i kółkiem „główny”, `AgentMachinesViewModel`, przełączenie głównego przez `NetworkViewModel.SetMainAsync`, zapasowe dla bramy `NetworkViewModel.SpareTargets`; modele w chmurze; udostępnianie z „Kontekstem tego komputera”, „Gniazdami” (`SlotsChoice`, zmienna `OLLAMA_NUM_PARALLEL`), „Modelem domyślnym” i dozwolonymi modelami; kolejka); lista modeli z pozycją „domyślny” (`MainViewModel.DefaultModelItem`) i ulubionymi; wygląd jak TransmittalMaster (`Theme.xaml`: te same klucze kolorów i stylów, własny pasek tytułu z kartami); gospodarz podagentów `SubAgentHost` (zaznaczony komputer z listy, model do karty przez `ModelChooser` z `LokalneAI.Core`) |
 | `LokalneAI.Gateway` | brama okna (Kestrel, net10.0): kolejka zapytań, liczenie na innych komputerach z wyborem wolnego zamiast zajętego głównego (`ComputeRouter.Pick`), model „domyślny” (`GatewayModels`: `domyslny`, nagłówek `X-LokalneAI-Modele`), udostępnianie w podsieci ([docs/siec.md](docs/siec.md)) |
 | `LokalneAI.Core`, `LokalneAI.Core.Tests` | klient Ollamy okna i testy (także bramy: `GatewayTests`); `Storage\SkillLocations.cs` (foldery umiejętności: tryb deweloperski i instalacji) i `GitTraces.cs` („policjant” `.git` przy starcie) |
-| `LokalneAI.Eval` | testy profili z prawdziwym modelem, rozmiar promptu, aktualizacja i przeszukiwanie wiedzy |
+| `LokalneAI.Eval` | testy profili z prawdziwym modelem, rozmiar promptu, aktualizacja i przeszukiwanie wiedzy, spis poleceń umiejętności (`polecenia` → `docs\polecenia-umiejetnosci.md`, generator `SkillReference` w `LokalneAI.Harness\Profiles`) |
 | `LokalneAI.Przyklad.WinForms` | najprostsze osadzenie (WinForms, .NET Framework 4.8) |
 | `profile\<nazwa>` | profile asystenta (własne umiejętności użytkownika leżą poza repozytorium, w `%LOCALAPPDATA%\LokalneAI\umiejetnosci`, i nie uruchamiają poleceń: do mostu Tekli sięga tylko dostarczona `tekla`, SQL tylko dostarczone): `tekla`, `cde`, `pliki`, `komputer`, `mkk` (sama wiedza: programy Marka Kowolika i Robot, RFEM, IDEA, IFC z repozytorium MKK), `office` (dokumenty Word, Excel, Outlook, PowerPoint i PDF), `tlumaczenie` (sama wiedza: tłumaczenie tekstów biura na angielski ze słownikiem konstrukcyjnym), `ocr` (tekst ze skanów, zdjęć i PDF-ów bez warstwy tekstowej), `czytanie` (Word, PDF i obrazy jako Markdown bez AI, domyślnie w każdym profilu razem z `formatowanie`), `rfem` (modele RFEM 5 z pliku .rf5 bez Dlubala albo z otwartego RFEM 5 przez RF-COM: pręty, przekroje, długości, kombinacje, siły, reakcje, wskazanie kliknięciem), `tablice` (sama wiedza: tablice Żyburtowicza, połączenia DAST, SZS C5 — dane z OCR w `wiedza\dane\*.json`, `.md` generowane), zestaw `cs_program`, `cs_ifc`, `cs_konstrukcja`, `cs_polaczenia`, `cs_statyka`, `cs_rysunki`, `cs_robot` (sama wiedza z repozytorium CS-cheak_structures, podział w `profile\cs_program\README.md`; dokumentacja RFEM z CS w `rfem`), `whiteboard` (tylko zakładka Whiteboard, ukryta w Code przez `ProfilesFolder.Hidden`: rysowanie na warstwie Amadeusza), `amadeusz` (sam Amadeusz: wiedza o oknie, portach, bramie, podpinaniu, `--autotest`, ustawieniach — przepisana z `docs\`; polecenia do odczytu stanu, ustawień, umiejętności i dzienników oraz `wybierz_umiejetnosci` — wykonawca `SelfExecutor` w `LokalneAI.App\HarnessView.Amadeusz.cs`; tylko modele lokalne i Claude) ([docs/profile.md](docs/profile.md)) |
 | `szablony\` | szablon profilu i plików dla repozytoriów programów biura |
@@ -130,11 +130,13 @@ Zasady: [docs/zasady-opisow-dla-ai.md](docs/zasady-opisow-dla-ai.md). W tym repo
 
 - **Publiczne API:** `///` przy każdym elemencie i aktualna [docs/biblioteki-dla-agentow.md](docs/biblioteki-dla-agentow.md).
   Test `DokumentacjaTests` sprawdza mapę API i linki w dokumentacji.
-- **Sposób użycia:** zmiana w przepisach w `biblioteki-dla-agentow.md` wymaga tej samej zmiany
-  w `narzedzia\sprawdz_przyklady`.
+- **Sposób użycia:** zmiana w przepisach w `biblioteki-dla-agentow.md` (i w przepisie wtyczki w `docs\wtyczki.md` —
+  `Wtyczka.cs`) wymaga tej samej zmiany w `narzedzia\sprawdz_przyklady`.
 - **Format profilu:** [docs/profile.md](docs/profile.md) i `szablony\profil`.
 - **Nowe polecenie w profilu:** opis w `narzedzia.json`, przykłady w `przyklady.jsonl` (w tym dopytanie) i test
-  w `testy.jsonl`.
+  w `testy.jsonl`. Każda zmiana `narzedzia.json` albo `profil.json` (także nowa umiejętność): odtwórz spis
+  [docs/polecenia-umiejetnosci.md](docs/polecenia-umiejetnosci.md) poleceniem `dotnet run --project LokalneAI.Eval -- polecenia`
+  (test `PoleceniaUmiejetnosciTests` porównuje go z profilami).
 - **Nowy przełącznik `LokalneAI.exe`, polecenie kontroli (`#…`), trasa bramy, port albo przycisk w Ustawieniach:**
   opis w [docs/sterowanie.md](docs/sterowanie.md) (porty także w [docs/porty.md](docs/porty.md)) i ten sam fakt
   w `profile\amadeusz\wiedza\` (sekcja do 900 znaków). Test `AmadeuszWiedzaTests` porównuje przełączniki, polecenia,
@@ -312,6 +314,8 @@ Sposób pracy ustalony z użytkownikiem 2026-11-26 (szczegóły i format: `skrzy
 | [docs/wiedza-dla-modeli.md](docs/wiedza-dla-modeli.md) | wszyscy | gdzie wkładać dokumentację dla lokalnych modeli i jak ją pisać |
 | [docs/zasady-opisow-dla-ai.md](docs/zasady-opisow-dla-ai.md) | programiści | kiedy i co opisywać dla AI |
 | [docs/siec.md](docs/siec.md) | wszyscy | kolejka, lista komputerów „Gdzie liczyć” i wybór wolnego, model „domyślny”, gniazda, udostępnianie w podsieci, bezpieczeństwo |
+| [docs/wtyczki.md](docs/wtyczki.md) | programiści innych zespołów, agenci AI | jak zbudować wtyczkę do Amadeusza: dwie drogi (biblioteki w procesie, brama na tym PC), porty, zabezpieczenia, login i hasło, przepis API, testy bez modelu i bazy, kontrakt |
+| [docs/polecenia-umiejetnosci.md](docs/polecenia-umiejetnosci.md) | programiści wtyczek, agenci AI | spis poleceń wszystkich umiejętności (parametry, zmienia, chmura, internet) — generowany przez `LokalneAI.Eval polecenia`, pilnuje `PoleceniaUmiejetnosciTests` |
 | [docs/wtyczka-cde.md](docs/wtyczka-cde.md) | agenci AI, programiści | od czego zależy wtyczka strony CDE (repozytorium CDE), test kontraktu i „Zmiany kontraktu” |
 | [docs/serwer-modelu.md](docs/serwer-modelu.md) | administrator | Ollama na serwerze w biurze |
 | [docs/badania/funkcje-aplikacji.md](docs/badania/funkcje-aplikacji.md) | wszyscy | co mają inne aplikacje i harnessy, kolejność dalszych prac |

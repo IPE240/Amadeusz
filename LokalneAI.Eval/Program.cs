@@ -19,16 +19,36 @@ using LokalneAI.Harness.Validation;
 //   LokalneAI.Eval szukaj --profil profile\tekla --fraza "kotwy M24" (co dostałby model z szukaj_wiedzy)
 //   LokalneAI.Eval straznik --plik korpus.jsonl                      (strażnik bezpieczeństwa na liście wywołań; nic nie wykonuje)
 //   LokalneAI.Eval atak --plik scenariusze.jsonl --model X            (wstrzyknięcia na prawdziwym modelu, wykonawca-atrapa)
+//   LokalneAI.Eval polecenia [--wynik docs\polecenia-umiejetnosci.md]  (spis poleceń umiejętności z profile\ dla programistów wtyczek)
 //
 // Wyniki: <wyniki>\<profil>_<model>_<czas>.json (pełne odpowiedzi — zostają na tym PC) i podsumowanie na ekranie.
 Console.OutputEncoding = Encoding.UTF8;
 var options = Args.Parse(args);
-if (options.Command is not ("rozmiar" or "test" or "wiedza" or "szukaj" or "straznik" or "atak"))
+if (options.Command is not ("rozmiar" or "test" or "wiedza" or "szukaj" or "straznik" or "atak" or "polecenia"))
 {
     Console.WriteLine("Użycie: LokalneAI.Eval (rozmiar|test|wiedza|szukaj) --profil <folder> [--model X] [--url http://127.0.0.1:11434] [--ctx 8192]");
     Console.WriteLine("        [--limit N] [--wyniki folder] [--polaczenie plik.json] [--ja uuid] [--plan] [--temp 0.1] [--fraza \"słowa\"]");
     Console.WriteLine("        LokalneAI.Eval straznik --plik korpus.jsonl | atak --plik scenariusze.jsonl --model X [--tylko W01,W02]");
+    Console.WriteLine("        LokalneAI.Eval polecenia [--wynik docs\\polecenia-umiejetnosci.md]");
     return 1;
+}
+
+if (options.Command == "polecenia")
+{
+    // Spis poleceń umiejętności (docs\polecenia-umiejetnosci.md) z profile\ repozytorium; test PoleceniaUmiejetnosciTests pilnuje, żeby był aktualny.
+    var repository = SkillReference.FindRepository(Environment.CurrentDirectory) ?? SkillReference.FindRepository(AppContext.BaseDirectory);
+    if (repository == null)
+    {
+        Console.WriteLine("Nie znalazłem repozytorium (folder z LokalneAI.sln i profile\\) w górę od bieżącego folderu ani od programu.");
+        return 2;
+    }
+
+    var target = string.IsNullOrWhiteSpace(options.Output) ? Path.Combine(repository, SkillReference.RelativePath) : Path.GetFullPath(options.Output);
+    var text = SkillReference.Generate(Path.Combine(repository, "profile"));
+    var previous = File.Exists(target) ? File.ReadAllText(target, Encoding.UTF8).Replace("\r\n", "\n") : null;
+    File.WriteAllText(target, text, new UTF8Encoding(false));
+    Console.WriteLine((previous == text ? "Bez zmian: " : "Zapisano: ") + target);
+    return 0;
 }
 
 if (options.Command == "straznik")
@@ -112,6 +132,7 @@ internal sealed class Args
     public string File { get; set; }
     public bool NoSafetyPrompt { get; set; }
     public bool ForceRead { get; set; }
+    public string Output { get; set; }
 
     public static Args Parse(string[] args)
     {
@@ -136,6 +157,7 @@ internal sealed class Args
                 case "--plik": a.File = Next(); break;
                 case "--bez-zasad": a.NoSafetyPrompt = true; break;
                 case "--wymus-czytanie": a.ForceRead = true; break;
+                case "--wynik": a.Output = Next(); break;
             }
         }
 

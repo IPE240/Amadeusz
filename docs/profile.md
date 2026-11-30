@@ -201,7 +201,7 @@ wystąpienia. Każda umiejętność w repozytorium ma na razie `"modele": ["qwen
 | `rfem` | bez pola | modele obliczeniowe projektów klientów |
 | `tablice` | bez pola | wiedza z książek objętych prawem autorskim zostaje na komputerze |
 | `cs_program`, `cs_ifc`, `cs_konstrukcja`, `cs_polaczenia`, `cs_statyka`, `cs_rysunki`, `cs_robot` | bez pola | repozytorium CS jest prywatne, dokumentacja zawiera ustalenia biura i nazwy modeli; dopisanie `["anthropic"]` to decyzja użytkownika |
-| `amadeusz` | bez pola | wiedza o programie i sieci biura (porty, nazwy komputerów); dopisanie dostawców to decyzja użytkownika |
+| `amadeusz` | `["anthropic"]` | wiedza o programie i sieci biura oraz odczyt ustawień i dzienników: tylko modele lokalne i Claude (dane Amadeusza nie idą do GPT ani Gemini) |
 | nowy profil bez pola | — | tylko modele lokalne, dopóki ktoś świadomie nie dopisze dostawców |
 
 Dozwolone wartości: `anthropic`, `openai`, `google`. Innych (np. `deepseek`) biblioteka nie przyjmie. Model w chmurze

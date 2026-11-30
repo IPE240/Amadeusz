@@ -14,6 +14,9 @@ jak najmniejszy, a pilnuje go test kontraktu w tym repozytorium (`WtyczkaCdeKont
 Cele właściciela: najmniejszy możliwy styk, bezpiecznie, odporność na zmiany po obu stronach, a pytania ze strony CDE nie mogą
 spowalniać pracy w Amadeuszu.
 
+Ogólna instrukcja dla każdej wtyczki (dwie drogi, porty, zabezpieczenia, login i hasło, przepis API, testy):
+[wtyczki.md](wtyczki.md); polecenia umiejętności, także `cde` i `formatowanie`: [polecenia-umiejetnosci.md](polecenia-umiejetnosci.md).
+
 ## Jak to działa (w skrócie)
 
 1. Użytkownik strony CDE zadaje pytanie. CDE uruchamia `CdeAmadeusz.exe pytanie` i podaje pytanie jako JSON na standardowe

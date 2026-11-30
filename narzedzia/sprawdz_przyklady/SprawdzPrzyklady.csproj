@@ -27,12 +27,16 @@
   <ItemGroup>
     <ProjectReference Include="..\..\LokalneAI.Harness\LokalneAI.Harness.csproj" />
     <ProjectReference Include="..\..\LokalneAI.Harness.Wpf\LokalneAI.Harness.Wpf.csproj" />
+    <!-- Przepis wtyczki z docs\wtyczki.md: SQL tylko do odczytu (źródło połączeń bez hasła w pamięci Npgsql). -->
+    <ProjectReference Include="..\..\LokalneAI.Harness.Postgres\LokalneAI.Harness.Postgres.csproj" />
   </ItemGroup>
 
   <!-- Jak w sekcji 4 dokumentu: profil i wiedza z repozytorium trafiają do bin\…\profile\moj_program\. -->
   <ItemGroup>
     <None Include="..\..\szablony\profil\**\*" LinkBase="profile\moj_program" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\szablony\repozytorium\lokalne-ai\wiedza\**\*" LinkBase="profile\moj_program\wiedza" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Przepis wtyczki (docs\wtyczki.md): umiejętność samych zasad tabel i wykresów obok profilu programu. -->
+    <None Include="..\..\profile\formatowanie\**\*" LinkBase="profile\formatowanie" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

@@ -79,6 +79,9 @@ Są dwie części:
    programów** (brama HTTP, API Ollamy i OpenAI, `--autotest`, pliki ustawień): [docs/sterowanie.md](docs/sterowanie.md).
    Porty i zapora: [docs/porty.md](docs/porty.md). **Bezpieczeństwo** — czego Amadeusz nie robi sam (także za zgodą)
    i co zawsze pyta: [docs/bezpieczenstwo.md](docs/bezpieczenstwo.md).
+   **Wtyczka do Amadeusza** (dla programistów innych zespołów: dwie drogi, porty, zabezpieczenia, login i hasło, API):
+   [docs/wtyczki.md](docs/wtyczki.md); polecenia wszystkich umiejętności (spis generowany):
+   [docs/polecenia-umiejetnosci.md](docs/polecenia-umiejetnosci.md).
    Format profilu: [docs/profile.md](docs/profile.md). Wybór modelu: [docs/wybor-modelu.md](docs/wybor-modelu.md).
 
    **Opisy dla AI:**
@@ -324,6 +327,14 @@ dotnet test LokalneAI.sln
 
 Testy rdzenia nie potrzebują Ollamy: zamiast niej odpowiada udawany serwer.
 
+Spis poleceń umiejętności dla programistów wtyczek ([docs/polecenia-umiejetnosci.md](docs/polecenia-umiejetnosci.md)) jest
+generowany z `profile\`. Po zmianie `profil.json` albo `narzedzia.json` odtwórz go (test `PoleceniaUmiejetnosciTests` nie przejdzie
+z nieaktualnym plikiem):
+
+```powershell
+dotnet run --project LokalneAI.Eval -- polecenia      # albo LokalneAI.Eval.exe polecenia [--wynik <plik>]
+```
+
 Kontrola całego okna bez klikania (okno otwiera się poza ekranem i nie zabiera fokusu):
 
 ```powershell
@@ -423,7 +434,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File narzedzia\porownaj_modele.ps
 
 `rozmiar` mierzy, ile tokenów zajmuje polecenie systemowe profilu. `test` przechodzi zestaw `testy.jsonl`.
 `szukaj --profil <folder> --fraza "kotwy M24"` pokazuje, co model dostałby z narzędzia `szukaj_wiedzy` (bez modelu),
-a `wiedza --profil <folder>` aktualizuje dokumentację z `zrodla.json`.
+a `wiedza --profil <folder>` aktualizuje dokumentację z `zrodla.json`. `polecenia [--wynik <plik>]` odtwarza spis poleceń
+umiejętności (domyślnie `docs\polecenia-umiejetnosci.md`, bez modelu).
 Dla profilu `cde` każde zapytanie wzorcowe liczy się na żywej bazie (tylko odczyt) i porównuje z wynikiem SQL modelu.
 Pełne odpowiedzi lądują w `wyniki\`, który jest poza gitem (są tam godziny ludzi).
 

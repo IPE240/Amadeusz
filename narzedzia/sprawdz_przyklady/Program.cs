@@ -56,6 +56,33 @@ public static class Program
             Assert.Equal(1, Przepisy.Pytania);
         });
 
+        await Run("wtyczki.md: przepis wtyczki (zmiana odrzucona bez okna zgody, dane jako dane, wykres)", async () =>
+        {
+            // Model i baza zastąpione: udawany model, wykonawca, który liczy wywołania; źródło połączeń powstaje bez łączenia z bazą.
+            using (MojaWtyczka.Wtyczka.Baza("serwer", "baza", "uzytkownik", "x"))
+            {
+            }
+
+            var llm = new UdawanyModel(
+                "{\"krok\":\"wywolania\",\"wywolania\":[{\"narzedzie\":\"wstaw_slup\",\"argumenty\":{\"x_mm\":6000,\"y_mm\":0,\"poziom_dol_m\":0,\"poziom_gora_m\":3.53,\"profil\":\"HEB300\"}}]}",
+                "{\"krok\":\"odpowiedz\",\"tekst\":\"Nie mogę niczego zmieniać.\\n\\n```wykres\\n{\\\"typ\\\": \\\"slupkowy\\\", \\\"tytul\\\": \\\"Słupy\\\", \\\"etykiety\\\": [\\\"HEB300\\\"], \\\"serie\\\": [{\\\"nazwa\\\": \\\"Sztuk\\\", \\\"wartosci\\\": [0]}]}\\n```\"}");
+            var wykonane = 0;
+            var wykonawca = new LokalneAI.Harness.Tools.DelegateExecutor((c, ct) =>
+            {
+                wykonane++;
+                return Task.FromResult(LokalneAI.Harness.Tools.ToolResult.Ok("OK id=1"));
+            });
+            var umiejetnosci = MojaWtyczka.Wtyczka.Umiejetnosci(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "profile"), "moj_program", "formatowanie");
+            var wynik = await MojaWtyczka.Wtyczka.ZapytajAsync(llm, umiejetnosci, wykonawca, "wstaw słup HEB300 w 6000, 0 od zera do 3,53",
+                "Otwarty projekt: 1095_WSP.", "osoba-1", CancellationToken.None);
+            Assert.Equal(LokalneAI.Harness.Session.TurnKind.Answer, wynik.Kind);
+            Assert.Equal(0, wykonane);                       // zmiana nie doszła do wykonawcy
+            Assert.True(!wynik.Calls[0].Success, "zmiana bez okna zgody powinna być odrzucona");
+            var wykresy = MojaWtyczka.Wtyczka.Wykresy(wynik.Text);
+            Assert.Equal(1, wykresy.Count);
+            Assert.Equal("Słupy", wykresy[0].Title);
+        });
+
         Console.WriteLine(failures == 0 ? "Wszystkie przykłady działają." : "Nie działa: " + failures);
         return failures == 0 ? 0 : 1;
     }

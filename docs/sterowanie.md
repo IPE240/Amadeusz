@@ -74,7 +74,7 @@ jest widoczna bez hasła (decyzja z 2026-11-26). Gdy zapytanie o opis niesie has
 Brak odpowiedzi znaczy, że program nie działa, port jest inny (Ustawienia → Udostępnianie) albo bramę ma inne okno.
 Sama Ollama: `Invoke-RestMethod http://127.0.0.1:11434/api/version`.
 
-Uruchomienie: skrót „Amadeusz”, po instalacji `%LOCALAPPDATA%\Programs\LokalneAI\LokalneAI.exe`, w repozytorium
+Uruchomienie: skrót „Amadeusz”, po instalacji `%ProgramFiles%\Amadeusz\LokalneAI.exe` (do wersji 0.9.0: `%LOCALAPPDATA%\Programs\LokalneAI\LokalneAI.exe`), w repozytorium
 `Amadeusz.exe` albo `LokalneAI.App\bin\Debug\net10.0-windows\LokalneAI.exe`.
 
 ## Zapytania przez bramę (HTTP)
@@ -236,7 +236,7 @@ Nie zapisuje ustawień, historii, kluczy ani liczników tokenów użytkownika. D
 na wolnym porcie. Tak agent może **zadać polecenie umiejętności** (zakładka Code) i przeczytać wynik.
 
 ```powershell
-$exe = "$env:LOCALAPPDATA\Programs\LokalneAI\LokalneAI.exe"     # albo LokalneAI.App\bin\Debug\net10.0-windows\LokalneAI.exe
+$exe = "$env:ProgramFiles\Amadeusz\LokalneAI.exe"     # albo LokalneAI.App\bin\Debug\net10.0-windows\LokalneAI.exe
 & $exe --autotest "jaki Wy ma IPE 200?" --harness tablice --model qwen3.5:9b-q4_K_M --wynik C:\Temp\amadeusz | Out-Null
 Get-Content C:\Temp\amadeusz\harness.json -Encoding UTF8
 ```

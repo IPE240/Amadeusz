@@ -1,7 +1,8 @@
 # Osadzanie pół-harnessu w programie
 
 Dla agentów AI jest zwięzła i kompletna wersja z przepisami sprawdzanymi kompilacją:
-[biblioteki-dla-agentow.md](biblioteki-dla-agentow.md).
+[biblioteki-dla-agentow.md](biblioteki-dla-agentow.md). Wtyczka innego programu (inny zespół, program po stronie serwera,
+jedno pytanie na uruchomienie): [wtyczki.md](wtyczki.md) — porty, zabezpieczenia, login i hasło, przepis i spis poleceń umiejętności.
 
 Pół-harness to biblioteka, która łączy program biura z lokalnym modelem językowym.
 Podział pracy wygląda tak:

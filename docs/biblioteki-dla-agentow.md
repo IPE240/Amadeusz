@@ -6,6 +6,8 @@ zajrzyj do komentarzy `///` w kodzie (ma je każdy publiczny element) i do test�
 a potem uzupełnij ten plik. Tło dla ludzi: [osadzanie.md](osadzanie.md), format profilu: [profile.md](profile.md).
 Agent, który nie pisze kodu .NET, tylko korzysta z działającego Amadeusza (zapytania HTTP do bramy z dowolnego języka,
 podpinanie gotowych narzędzi, `--autotest`), czyta [sterowanie.md](sterowanie.md); porty: [porty.md](porty.md).
+Wtyczka programu innego zespołu (jedno pytanie na uruchomienie procesu, login i hasło użytkownika w pamięci, bez portu):
+[wtyczki.md](wtyczki.md), polecenia umiejętności: [polecenia-umiejetnosci.md](polecenia-umiejetnosci.md).
 
 Kod z przepisów niżej jest skopiowany do projektu [narzedzia/sprawdz_przyklady](../narzedzia/sprawdz_przyklady),
 który kompiluje go na .NET 10 i .NET Framework 4.8 w C# 7.3 (domyślny język projektów na .NET Framework 4.8)
