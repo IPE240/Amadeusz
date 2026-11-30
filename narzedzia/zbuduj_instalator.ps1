@@ -1,6 +1,6 @@
 ﻿# Buduje paczkę instalacyjną Amadeusza: dist\Amadeusz-<wersja>\ (z MANIFEST.json), dist\Amadeusz-<wersja>.zip
 # i dist\Amadeusz-<wersja>.zip.sha256.
-#   powershell -NoProfile -ExecutionPolicy Bypass -File narzedzia\zbuduj_instalator.ps1 [-Wersja 0.9.0] [-ZDokumentacjaZRepozytoriow]
+#   powershell -NoProfile -ExecutionPolicy Bypass -File narzedzia\zbuduj_instalator.ps1 [-Wersja 0.10.1] [-ZDokumentacjaZRepozytoriow]
 #
 # Program jest publikowany jako self-contained (win-x64): na komputerach biura nie trzeba instalować .NET.
 # Pliki pobrane z repozytoriów (profile\*\wiedza\zrodla) domyślnie NIE trafiają do paczki — bywają z prywatnych
@@ -22,7 +22,7 @@
 #   -BezZipa              bez zipa i .sha256
 #   -Cel <folder>         folder paczki zamiast dist\Amadeusz-<wersja> (zip obok niego)
 param(
-    [string]$Wersja = "0.10.0",
+    [string]$Wersja = "0.10.1",
     [switch]$ZDokumentacjaZRepozytoriow,
     [switch]$BezTestow,
     [switch]$BezPublikacji,
