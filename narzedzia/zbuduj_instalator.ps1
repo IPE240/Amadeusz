@@ -1,6 +1,6 @@
 ﻿# Buduje paczkę instalacyjną Amadeusza: dist\Amadeusz-<wersja>\ (z MANIFEST.json), dist\Amadeusz-<wersja>.zip
 # i dist\Amadeusz-<wersja>.zip.sha256.
-#   powershell -NoProfile -ExecutionPolicy Bypass -File narzedzia\zbuduj_instalator.ps1 [-Wersja 0.9.0] [-ZDokumentacjaZRepozytoriow]
+#   powershell -NoProfile -ExecutionPolicy Bypass -File narzedzia\zbuduj_instalator.ps1 [-Wersja 0.10.1] [-ZDokumentacjaZRepozytoriow]
 #
 # Program jest publikowany jako self-contained (win-x64): na komputerach biura nie trzeba instalować .NET.
 # Pliki pobrane z repozytoriów (profile\*\wiedza\zrodla) domyślnie NIE trafiają do paczki — bywają z prywatnych
@@ -22,7 +22,7 @@
 #   -BezZipa              bez zipa i .sha256
 #   -Cel <folder>         folder paczki zamiast dist\Amadeusz-<wersja> (zip obok niego)
 param(
-    [string]$Wersja = "0.10.0",
+    [string]$Wersja = "0.10.1",
     [switch]$ZDokumentacjaZRepozytoriow,
     [switch]$BezTestow,
     [switch]$BezPublikacji,
@@ -221,8 +221,8 @@ if (-not $cele.Contains("LokalneAI.exe")) { throw "W paczce nie ma program\Lokal
 
 # Historia profili z gita: wszystkie ścieżki, jakie kiedykolwiek były w profile\, i sumy (kanoniczne) każdej wersji zrodla.json.
 $historiaJson = "null"
-$commit = Wyjscie-Gita @("rev-parse", "HEAD")
-$zmiany = Wyjscie-Gita @("status", "--porcelain")
+$commit = @(Wyjscie-Gita @("rev-parse", "HEAD")) | Select-Object -First 1   # jedna linia to napis, nie tablica — [0] dałoby pierwszy znak
+$zmiany = Wyjscie-Gita @("status", "--porcelain", "--", ".", ":!skrzynka")   # skrzynka\ (pytania centrali) nie trafia do paczki
 $sciezkiHistorii = Wyjscie-Gita @("log", "--no-renames", "--name-only", "--format=", "--", "profile")
 if ($null -ne $sciezkiHistorii) {
     $sciezki = @($sciezkiHistorii | Where-Object { $_ -like "profile/*" } | ForEach-Object { $_.Substring(8) } | Sort-Object -Unique)
@@ -255,7 +255,7 @@ if ($zmiany) { Write-Warning "W repozytorium są niezatwierdzone zmiany — pacz
 
 $manifest = "{`r`n  `"format`": 1,`r`n  `"wersja`": " + (Json-Tekst $Wersja) + ",`r`n" +
     "  `"zbudowano`": " + (Json-Tekst (Get-Date).ToString("yyyy-MM-ddTHH:mm:sszzz")) + ",`r`n" +
-    "  `"commit`": " + $(if ($commit) { Json-Tekst ([string]$commit[0]) } else { "null" }) + ",`r`n" +
+    "  `"commit`": " + $(if ($commit) { Json-Tekst ([string]$commit) } else { "null" }) + ",`r`n" +
     "  `"niezatwierdzone_zmiany`": " + $(if ($zmiany) { "true" } else { "false" }) + ",`r`n" +
     "  `"proba`": " + $(if ($BezPublikacji -and -not $Program) { "true" } else { "false" }) + ",`r`n" +
     "  `"pliki`": [`r`n" + ($wpisy -join ",`r`n") + "`r`n  ],`r`n" +
