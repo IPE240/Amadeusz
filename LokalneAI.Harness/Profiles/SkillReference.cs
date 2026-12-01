@@ -161,6 +161,12 @@ namespace LokalneAI.Harness.Profiles
                     Line("| `poswiadczenie` | `" + skill.Settings.Credential + "` (nazwa wpisu PostgreSQL w Menedżerze poświadczeń okna Amadeusza) |");
                 }
 
+                if (!string.IsNullOrWhiteSpace(skill.Settings.ProgramPipe))
+                {
+                    Line("| `rura` | `" + skill.Settings.ProgramPipe + "` (polecenia wykonuje program " + (skill.Settings.ProgramName ?? skill.Settings.ProgramPipe)
+                        + " przez rurę nazwaną na tym komputerze — `ProgramPipeExecutor`) |");
+                }
+
                 Line();
                 if (skill.HostTools.Count == 0)
                 {

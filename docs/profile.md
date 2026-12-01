@@ -69,7 +69,8 @@ instalacji** (decyzja z 2026-11-27). Układ ustala `SkillLocations` (`LokalneAI.
 Zasady okna dla umiejętności (audyt bezpieczeństwa 2026-11-27):
 
 - **Polecenia wykonują tylko umiejętności z instalatora, które program zna** (po nazwie folderu: `tekla` — most TeklaBridge
-  albo symulator, `pliki`, `komputer`, `office`, `ocr`, `czytanie`, `rfem`, `amadeusz`, `whiteboard`, a z `narzedzia_sql` — baza).
+  albo symulator, `pliki`, `komputer`, `office`, `ocr`, `czytanie`, `rfem`, `amadeusz`, `whiteboard`, a z `narzedzia_sql` — baza,
+  a z polem `rura` — program biura przez rurę nazwaną, np. `transmittalmaster`).
   Każda inna umiejętność z poleceniami w `narzedzia.json` — w tym **każda własna** — działa jako sama wiedza: jej polecenia nie
   trafiają do modelu, a rozmowa mówi „program nie obsługuje poleceń umiejętności X — działa jako sama wiedza”. Własna umiejętność
   nie dostaje też bazy (`narzedzia_sql`, `poswiadczenie`).
@@ -210,6 +211,12 @@ dostaje to samo co lokalny: `system.md`, `karta.md`, przykłady, narzędzia i wy
 **`poswiadczenie`** — nazwa wpisu w Ustawieniach → Menedżer poświadczeń (PostgreSQL: nazwa bazy), z którego profil
 z narzędziem SQL bierze połączenie i `{{ja}}` (person_id). Profil z tym polem jest w zakładce Code ukryty, dopóki
 takiego wpisu nie ma (np. `cde` widzą tylko osoby z dostępem do bazy). Adresów i haseł nie wpisuj do profilu.
+
+**`program` i `rura`** — umiejętność programu biura z oknem, który wykonuje polecenia sam (np. TransmittalMaster ustawia widok
+listy): `"program": "TransmittalMaster", "rura": "TransmittalMaster.Sterowanie"`. Polecenia z `narzedzia.json` idą przez rurę
+nazwaną na tym komputerze do uruchomionego programu (`ProgramPipeExecutor`, kontrakt 1 w [wtyczki.md](wtyczki.md), droga C).
+Nazwa rury: litery, cyfry, kropka, minus, podkreślenie — inna jest pomijana. Działa tylko w umiejętności z instalatora.
+Gdy program nie działa, model dostaje błąd z prośbą, żeby użytkownik go otworzył.
 
 **`internet`** — zgoda umiejętności na internet: czy po włączeniu przełącznika „Odblokuj dostęp do internetu” model dostaje
 narzędzia `szukaj_w_internecie` (DuckDuckGo) i `czytaj_strone` (`HarnessProfile.WithInternet()` + `SessionOptions.Web`).

@@ -93,6 +93,16 @@ namespace LokalneAI.Harness.Profiles
         /// </summary>
         public string Credential { get; set; }
 
+        /// <summary>
+        /// Rura nazwana programu biura na tym komputerze (<c>rura</c> w <c>profil.json</c>, np. <c>TransmittalMaster.Sterowanie</c>), do której
+        /// idą polecenia umiejętności przez <see cref="Tools.ProgramPipeExecutor"/>. Null = brak; nazwa niezgodna z
+        /// <see cref="Tools.ProgramPipeExecutor.IsValidPipeName"/> jest pomijana. Okno Amadeusza daje takiego wykonawcę tylko umiejętnościom z instalatora.
+        /// </summary>
+        public string ProgramPipe { get; set; }
+
+        /// <summary>Nazwa programu po drugiej stronie rury (<c>program</c> w <c>profil.json</c>) — do komunikatów, np. „TransmittalMaster”.</summary>
+        public string ProgramName { get; set; }
+
         /// <summary>Czy model liczony przez <paramref name="cloudProviderId"/> wolno użyć (null = model lokalny, zawsze wolno).</summary>
         public bool AllowsCloud(string cloudProviderId)
         {
@@ -639,6 +649,9 @@ namespace LokalneAI.Harness.Profiles
                 settings.Models = GetStrings(root, "modele");
                 settings.Internet = root.TryGetProperty("internet", out var internet) && internet.ValueKind == JsonValueKind.True;
                 settings.Credential = GetString(root, "poswiadczenie");
+                var pipe = GetString(root, "rura");
+                settings.ProgramPipe = global::LokalneAI.Harness.Tools.ProgramPipeExecutor.IsValidPipeName(pipe) ? pipe : null;
+                settings.ProgramName = GetString(root, "program");
                 if (root.TryGetProperty("sql_reguly", out var rules) && rules.ValueKind == JsonValueKind.Array)
                 {
                     foreach (var rule in rules.EnumerateArray())

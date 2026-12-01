@@ -94,6 +94,7 @@ Model niczego nie wykonuje sam. Wybiera tylko narzędzie z listy i podaje argume
 | OCR skanów i zdjęć (Tesseract) oraz PDF: tekst, OCR skanów, scalanie, wycinanie, obrót | `OcrExecutor` i umiejętność `ocr` (polecenia `pdf_*` także w `office`) | `LokalneAI.Harness.Ocr` |
 | modeli RFEM 5 (.rf5) bez programu Dlubal albo modelu otwartego w RFEM 5 (RF-COM): pręty, przekroje, długości, kombinacje, siły w prętach, reakcje, wskazanie kliknięciem | `RfemExecutor` i umiejętność `rfem` | `LokalneAI.Harness.Rfem` |
 | poleceń w Tekli przez most TeklaBridge | `TeklaBridgeExecutor` i profil `tekla` | `LokalneAI.Harness` |
+| poleceń w programie biura uruchomionym na tym komputerze (np. TransmittalMaster: widok listy) przez rurę nazwaną | `ProgramPipeExecutor` i pole `rura` w `profil.json` (umiejętność `transmittalmaster`) | `LokalneAI.Harness` |
 | prób bez Tekli | `SimulatedModelExecutor` | `LokalneAI.Harness` |
 | serwera innego niż Ollama (llama.cpp, LM Studio, vLLM) | `OpenAiCompatibleLlmClient` | `LokalneAI.Harness` |
 | modelu w chmurze (Claude, GPT, Gemini), gdy profil pozwala | `CloudLlm.Create` | `LokalneAI.Harness` |
@@ -493,6 +494,7 @@ Na koniec, jeśli działa Ollama: `LokalneAI.Eval test` (sekcja 10). Do prób ca
 | | `SimulatedModelExecutor` | atrapa modelu konstrukcji do prób bez Tekli |
 | | `ScriptedExecutor`, `ExpectedCall` | oczekiwane wywołania w testach i w `LokalneAI.Eval` |
 | | `FileSystemExecutor`, `FileSystemOptions` | pliki, foldery, PowerShell, programy (profile `pliki` i `komputer`) |
+| | `ProgramPipeExecutor`, `ProgramPipeOptions` | polecenia umiejętności do programu biura przez rurę nazwaną na tym komputerze (kontrakt 1: linia JSON `{"kontrakt":1,"polecenie","argumenty"}` → `{"ok","wynik"|"blad"}`; `Request(call)`, `IsValidPipeName`); program nie działa → błąd „poproś użytkownika, żeby go otworzył”; okno daje go umiejętności z instalatora z polem `rura` ([wtyczki.md](wtyczki.md), droga C) |
 | | `PowerShellPolicy`, `CommandAnalysis` | ocena polecenia PowerShella: czyta, pyta albo odrzuca |
 | | `PowerShellRunner`, `CommandRunResult` | uruchomienie polecenia PowerShella z limitem czasu |
 | | `TeklaBridgeExecutor`, `TeklaBridgeOptions` | most TeklaBridge (szablony C# z profilu `tekla`); `TemplatePath(profil, szablon)` — szablon musi być ścieżką względną bez `..` wewnątrz `<profil>\szablony\`, inaczej błąd i nic nie trafia do folderu wymiany |

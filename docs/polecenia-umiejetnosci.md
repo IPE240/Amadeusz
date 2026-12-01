@@ -42,6 +42,7 @@ bezpieczeństwa. **Narzędzia wbudowane** wykonuje sama biblioteka. Format plik�
 | [tablice](#tablice) | 0 | `szukaj_wiedzy`, `kalkulator` | — (tylko modele lokalne) | nie |
 | [tekla](#tekla) | 23 | `szukaj_wiedzy` | `anthropic`, `openai`, `google` | tak |
 | [tlumaczenie](#tlumaczenie) | 0 | `szukaj_wiedzy` | — (tylko modele lokalne) | nie |
+| [transmittalmaster](#transmittalmaster) | 4 | `szukaj_wiedzy` | — (tylko modele lokalne) | nie |
 | [whiteboard](#whiteboard) (ukryta) | 2 | `kalkulator` | `anthropic`, `openai`, `google` | nie |
 
 ## Narzędzia wbudowane
@@ -523,6 +524,30 @@ Folder: [profile/tlumaczenie](../profile/tlumaczenie).
 | `narzedzia_sql` | — |
 
 Bez poleceń gospodarza: sama wiedza i zasady (narzędzia wbudowane wyżej).
+
+## transmittalmaster
+
+TransmittalMaster: ustawia widok listy dokumentów projektu w otwartym programie (grupowanie, filtry, sortowanie, szukanie, zapisane schematy, karty projektów) i mówi, ile dokumentów i jaka masa rysunków jest w grupach. Danych projektu nie zmienia.
+
+Folder: [profile/transmittalmaster](../profile/transmittalmaster).
+
+| Ustawienie | Wartość |
+|---|---|
+| `chmura` | — (tylko modele lokalne) |
+| `internet` | nie |
+| `modele` | `qwen3.5:9b` |
+| `zakonczenie` | `mieszane` |
+| `max_krokow` | 8 |
+| `narzedzia_wbudowane` | `szukaj_wiedzy` |
+| `narzedzia_sql` | — |
+| `rura` | `TransmittalMaster.Sterowanie` (polecenia wykonuje program TransmittalMaster przez rurę nazwaną na tym komputerze — `ProgramPipeExecutor`) |
+
+| Polecenie | Opis | Parametry | Zmienia | Kończy turę |
+|---|---|---|---|---|
+| `tm_ustaw_widok` | Ustawia widok listy w TransmittalMasterze. Podaj tylko to, co ma się zmienić. Wynik: nowy widok i grupy z liczbą dokumentów i masą. | `grupuj` (`array<string>`) — pola od góry, np. ["Zakres","ODSdocType"]<br>`bez_grupowania` (`boolean`) — true = wyłącz grupowanie<br>`filtry` (`array<object>`) — np. [{"pole":"ODSdocType","wartosci":["EP"]}]; wartosci [] = usuń filtr tego pola<br>`wyczysc_filtry` (`boolean`) — true = usuń wszystkie filtry (przed nowymi)<br>`sortuj` (`string`) — pole sortowania, np. Rewizja; Dokument = według nazwy<br>`malejaco` (`boolean`) — true = malejąco (od najnowszej, od największej)<br>`szukaj` (`string`) — tekst w nazwie albo tytule; "" = wyczyść<br>`schemat` (`string`) — nazwa zapisanego schematu widoku | nie | tak |
+| `tm_stan` | Pokazuje, co jest teraz w TransmittalMasterze: karta i projekt, grupowanie, filtry, sortowanie, liczba dokumentów, grupy z masą, nazwy pól i zapisane schematy. | — | nie | nie |
+| `tm_wartosci` | Wartości jednego pola w otwartym projekcie z liczbą dokumentów, np. jakie są zakresy albo typy dokumentu. | `pole` (`string`, wymagany) — np. Zakres, ODSdocType, Rewizja | nie | nie |
+| `tm_karta` | Przełącza kartę (projekt) w TransmittalMasterze po numerze albo fragmencie nazwy projektu. | `karta` (`string`, wymagany) — np. 2 albo WSP | nie | tak |
 
 ## whiteboard
 
