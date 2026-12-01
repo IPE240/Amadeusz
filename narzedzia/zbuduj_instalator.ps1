@@ -221,8 +221,8 @@ if (-not $cele.Contains("LokalneAI.exe")) { throw "W paczce nie ma program\Lokal
 
 # Historia profili z gita: wszystkie ścieżki, jakie kiedykolwiek były w profile\, i sumy (kanoniczne) każdej wersji zrodla.json.
 $historiaJson = "null"
-$commit = Wyjscie-Gita @("rev-parse", "HEAD")
-$zmiany = Wyjscie-Gita @("status", "--porcelain")
+$commit = @(Wyjscie-Gita @("rev-parse", "HEAD")) | Select-Object -First 1   # jedna linia to napis, nie tablica — [0] dałoby pierwszy znak
+$zmiany = Wyjscie-Gita @("status", "--porcelain", "--", ".", ":!skrzynka")   # skrzynka\ (pytania centrali) nie trafia do paczki
 $sciezkiHistorii = Wyjscie-Gita @("log", "--no-renames", "--name-only", "--format=", "--", "profile")
 if ($null -ne $sciezkiHistorii) {
     $sciezki = @($sciezkiHistorii | Where-Object { $_ -like "profile/*" } | ForEach-Object { $_.Substring(8) } | Sort-Object -Unique)
@@ -255,7 +255,7 @@ if ($zmiany) { Write-Warning "W repozytorium są niezatwierdzone zmiany — pacz
 
 $manifest = "{`r`n  `"format`": 1,`r`n  `"wersja`": " + (Json-Tekst $Wersja) + ",`r`n" +
     "  `"zbudowano`": " + (Json-Tekst (Get-Date).ToString("yyyy-MM-ddTHH:mm:sszzz")) + ",`r`n" +
-    "  `"commit`": " + $(if ($commit) { Json-Tekst ([string]$commit[0]) } else { "null" }) + ",`r`n" +
+    "  `"commit`": " + $(if ($commit) { Json-Tekst ([string]$commit) } else { "null" }) + ",`r`n" +
     "  `"niezatwierdzone_zmiany`": " + $(if ($zmiany) { "true" } else { "false" }) + ",`r`n" +
     "  `"proba`": " + $(if ($BezPublikacji -and -not $Program) { "true" } else { "false" }) + ",`r`n" +
     "  `"pliki`": [`r`n" + ($wpisy -join ",`r`n") + "`r`n  ],`r`n" +
