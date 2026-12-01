@@ -1,0 +1,13 @@
+{"uzytkownik": "pogrupuj po zakresie", "wywolania": [{"narzedzie": "tm_ustaw_widok", "argumenty": {"grupuj": ["Zakres"]}}]}
+{"uzytkownik": "pogrupuj po zakresie, a potem po typie dokumentu", "wywolania": [{"narzedzie": "tm_ustaw_widok", "argumenty": {"grupuj": ["Zakres", "ODSdocType"]}}]}
+{"uzytkownik": "pokaż tylko rysunki EP", "wywolania": [{"narzedzie": "tm_ustaw_widok", "argumenty": {"filtry": [{"pole": "ODSdocType", "wartosci": ["EP"]}]}}]}
+{"uzytkownik": "pokaż tylko PDF-y w rewizji R02", "wywolania": [{"narzedzie": "tm_ustaw_widok", "argumenty": {"filtry": [{"pole": "Format", "wartosci": ["PDF"]}, {"pole": "Rewizja", "wartosci": ["R02"]}]}}]}
+{"uzytkownik": "wyłącz filtry i grupowanie", "wywolania": [{"narzedzie": "tm_ustaw_widok", "argumenty": {"wyczysc_filtry": true, "bez_grupowania": true}}]}
+{"uzytkownik": "posortuj od najnowszej rewizji", "wywolania": [{"narzedzie": "tm_ustaw_widok", "argumenty": {"sortuj": "Rewizja", "malejaco": true}}]}
+{"uzytkownik": "znajdź B-101", "wywolania": [{"narzedzie": "tm_ustaw_widok", "argumenty": {"szukaj": "B-101"}}]}
+{"uzytkownik": "jakie są zakresy w tym projekcie?", "wywolania": [{"narzedzie": "tm_wartosci", "argumenty": {"pole": "Zakres"}}]}
+{"uzytkownik": "co mam teraz ustawione w TM?", "wywolania": [{"narzedzie": "tm_stan", "argumenty": {}}]}
+{"uzytkownik": "przejdź do projektu Estakada", "wywolania": [{"narzedzie": "tm_karta", "argumenty": {"karta": "Estakada"}}]}
+{"uzytkownik": "włącz schemat Do wysyłki", "wywolania": [{"narzedzie": "tm_ustaw_widok", "argumenty": {"schemat": "Do wysyłki"}}]}
+{"uzytkownik": "ile waży stal EP w każdym zakresie?", "wywolania": [{"narzedzie": "tm_ustaw_widok", "argumenty": {"grupuj": ["Zakres"]}}]}
+{"uzytkownik": "posortuj", "wywolania": [], "pytanie": "Według którego pola mam posortować — np. rewizji, daty modyfikacji albo tytułu?"}

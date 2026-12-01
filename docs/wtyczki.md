@@ -65,6 +65,26 @@ z 11434 na 11435 i dodać nagłówek `X-LokalneAI-Program: <nazwa>`. Trasy, nag�
 Droga B nie daje umiejętności: model nie dostaje zasad, wiedzy ani poleceń i niczego nie wykonuje. Do pytań o dane
 Twojego programu wybierz drogę A — biblioteka sama pyta model przez tę samą bramę (`LocalGateway.ChooseUrl()`).
 
+### Droga C: Amadeusz steruje Twoim programem (rura nazwana)
+
+Odwrotny kierunek: użytkownik pisze w Amadeuszu („pogrupuj po zakresie”), a polecenie wykonuje Twój **uruchomiony** program
+z oknem. Program nie dostaje okna rozmowy ani modelu — tylko krótką obsługę poleceń. Wzór: TransmittalMaster
+(umiejętność `transmittalmaster`, opis styku: [wtyczka-transmittalmaster.md](wtyczka-transmittalmaster.md)).
+
+- **Strona programu:** rura nazwana na tym komputerze (np. `TransmittalMaster.Sterowanie`), tylko dla bieżącego użytkownika
+  i z odmową dla połączeń z sieci (reguła Deny dla SID NETWORK — .NET sam nie odrzuca klientów zdalnych). Jedno połączenie =
+  jedna linia JSON UTF-8 `{"kontrakt":1,"polecenie":"…","argumenty":{…}}` i jedna linia odpowiedzi `{"ok":true,"wynik":"…"}` albo
+  `{"ok":false,"blad":"…"}`. Program sam sprawdza argumenty i odpowiada krótkim tekstem po polsku, który czyta model; błąd mówi,
+  co poprawić (np. listę poprawnych nazw pól).
+- **Strona Amadeusza:** umiejętność w `profile\<nazwa>\` z polami `"program"` i `"rura"` w `profil.json` i poleceniami w `narzedzia.json`
+  ([profile.md](profile.md)). Okno daje jej wykonawcę `ProgramPipeExecutor` — ogólnego, bez kodu dla konkretnego programu. Tylko
+  umiejętności z instalatora; własna umiejętność z polem `rura` działa jako sama wiedza.
+- **Porty:** żadnych. Rura nie jest portem sieciowym i nie wywołuje okna zapory.
+- **Strażnik bezpieczeństwa** sprawdza wywołania jak zawsze. Polecenia, które tylko zmieniają widok, mają `"zmienia_model": false`;
+  polecenie zmieniające dane programu ma `true` i pytanie o zgodę.
+- **Kontrakt:** nazwy rury i poleceń sprawdza test w `LokalneAI.Harness.Tests` (dla TM: `ProgramPipeExecutorTests`); zmiana po jednej
+  stronie wymaga zmiany po drugiej.
+
 ### Czego wtyczce nie wolno
 
 | Nie rób | Dlaczego / zamiast |
@@ -355,6 +375,7 @@ Polecenia gospodarza wykonuje wykonawca, którego dostarcza wtyczka. Biblioteki 
 | `tekla` | `TeklaBridgeExecutor` (most TeklaBridge) albo `SimulatedModelExecutor` do prób | `LokalneAI.Harness` |
 | `whiteboard` | `WhiteboardExecutor` z własnym `IWhiteboardSurface` | `LokalneAI.Harness` |
 | `amadeusz` | tylko w oknie Amadeusza (`LokalneAI.App`) — wtyczka jej nie używa | — |
+| `transmittalmaster` (i każda z polem `rura`) | `ProgramPipeExecutor` (rura nazwana do uruchomionego programu) | `LokalneAI.Harness` |
 | `formatowanie`, `tablice`, `mkk`, `tlumaczenie`, `cs_*` | bez wykonawcy: same zasady i wiedza | — |
 
 Narzędzia wbudowane (`szukaj_wiedzy`, `kalkulator`, internet, podagenci, katalog umiejętności) wykonuje sama biblioteka.

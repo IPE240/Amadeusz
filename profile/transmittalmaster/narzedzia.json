@@ -1,0 +1,45 @@
+{"narzedzia":[
+{
+  "nazwa": "tm_ustaw_widok",
+  "opis": "Ustawia widok listy w TransmittalMasterze. Podaj tylko to, co ma się zmienić. Wynik: nowy widok i grupy z liczbą dokumentów i masą.",
+  "zmienia_model": false,
+  "konczy_ture": true,
+  "parametry": {"type":"object","properties":{
+    "grupuj": {"type":"array","items":{"type":"string"},"description":"pola od góry, np. [\"Zakres\",\"ODSdocType\"]"},
+    "bez_grupowania": {"type":"boolean","description":"true = wyłącz grupowanie"},
+    "filtry": {"type":"array","description":"np. [{\"pole\":\"ODSdocType\",\"wartosci\":[\"EP\"]}]; wartosci [] = usuń filtr tego pola",
+      "items":{"type":"object","properties":{
+        "pole":{"type":"string"},
+        "wartosci":{"type":"array","items":{"type":"string"}}},
+      "required":["pole","wartosci"],"additionalProperties":false}},
+    "wyczysc_filtry": {"type":"boolean","description":"true = usuń wszystkie filtry (przed nowymi)"},
+    "sortuj": {"type":"string","description":"pole sortowania, np. Rewizja; Dokument = według nazwy"},
+    "malejaco": {"type":"boolean","description":"true = malejąco (od najnowszej, od największej)"},
+    "szukaj": {"type":"string","description":"tekst w nazwie albo tytule; \"\" = wyczyść"},
+    "schemat": {"type":"string","description":"nazwa zapisanego schematu widoku"}},
+    "required":[],"additionalProperties":false}
+},
+{
+  "nazwa": "tm_stan",
+  "opis": "Pokazuje, co jest teraz w TransmittalMasterze: karta i projekt, grupowanie, filtry, sortowanie, liczba dokumentów, grupy z masą, nazwy pól i zapisane schematy.",
+  "zmienia_model": false,
+  "parametry": {"type":"object","properties":{},"required":[],"additionalProperties":false}
+},
+{
+  "nazwa": "tm_wartosci",
+  "opis": "Wartości jednego pola w otwartym projekcie z liczbą dokumentów, np. jakie są zakresy albo typy dokumentu.",
+  "zmienia_model": false,
+  "parametry": {"type":"object","properties":{
+    "pole": {"type":"string","description":"np. Zakres, ODSdocType, Rewizja"}},
+    "required":["pole"],"additionalProperties":false}
+},
+{
+  "nazwa": "tm_karta",
+  "opis": "Przełącza kartę (projekt) w TransmittalMasterze po numerze albo fragmencie nazwy projektu.",
+  "zmienia_model": false,
+  "konczy_ture": true,
+  "parametry": {"type":"object","properties":{
+    "karta": {"type":"string","description":"np. 2 albo WSP"}},
+    "required":["karta"],"additionalProperties":false}
+}
+]}

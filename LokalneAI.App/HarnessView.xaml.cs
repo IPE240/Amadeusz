@@ -1102,7 +1102,13 @@ public partial class HarnessView : UserControl
     private static bool HasExecutor(string skill, ProfileSettings? settings)
         => !ProfilesFolder.IsOwn(skill)
             && (skill == WhiteboardView.SkillName || settings?.SqlTools.Count > 0 || IsFilesProfile(skill) || IsOfficeProfile(skill) || IsOcrProfile(skill)
-                || IsRfemProfile(skill) || IsAmadeuszProfile(skill) || skill == TeklaSkill);
+                || IsRfemProfile(skill) || IsAmadeuszProfile(skill) || skill == TeklaSkill || HasProgramPipe(settings));
+
+    /// <summary>
+    /// Umiejętność programu biura sterowanego przez rurę nazwaną na tym komputerze (pole <c>rura</c> w profil.json, np. TransmittalMaster):
+    /// polecenia wykonuje <see cref="ProgramPipeExecutor"/>, a sprawdza i wykonuje je sam program. Tylko umiejętności z instalatora — patrz <see cref="HasExecutor"/>.
+    /// </summary>
+    private static bool HasProgramPipe(ProfileSettings? settings) => !string.IsNullOrEmpty(settings?.ProgramPipe);
 
     /// <summary>Nazwa umiejętności części sesji = nazwa jej folderu (pole „nazwa” w profil.json mogłoby udawać inną).</summary>
     private static string SkillOf(HarnessProfile part)
@@ -1358,6 +1364,13 @@ public partial class HarnessView : UserControl
                 // Amadeusz o sobie: stan, ustawienia, umiejętności, dzienniki (odczyt); przełączanie umiejętności tylko w rozmowie zakładki Code.
                 // Musi być przed mostem Tekli — inaczej jego polecenia trafiłyby do folderu wymiany.
                 executor = new SelfExecutor(this, canSwitchSkills);
+            }
+            else if (HasProgramPipe(part.Settings))
+            {
+                // Program biura na tym komputerze (np. TransmittalMaster) przez rurę nazwaną, bez portu: program sam sprawdza i wykonuje polecenia.
+                executor = new ProgramPipeExecutor(new ProgramPipeOptions { PipeName = part.Settings.ProgramPipe, ProgramName = part.Settings.ProgramName });
+                notes.Add("Polecenia umiejętności " + skill + " wykonuje program " + (part.Settings.ProgramName ?? skill)
+                    + " uruchomiony na tym komputerze. Gdy nie działa, polecenie zwraca błąd — wtedy poproś użytkownika, żeby go otworzył.");
             }
             else if (skill != TeklaSkill)
             {
@@ -1670,6 +1683,10 @@ public partial class HarnessView : UserControl
                     ? "Przykład: „na czym teraz liczę?”, „jaki port bramy mam ustawiony?”, „przełącz na teklę”, „pokaż ostatnie błędy”, „jak podpiąć skrypt w Pythonie?”. "
                       + "Amadeusz czyta swój stan, ustawienia (bez danych logowania), umiejętności i dzienniki i przełącza umiejętności (za zgodą, od następnego polecenia); "
                       + "ustawień i plików programu nie zmienia. Tylko modele lokalne i Claude — dane Amadeusza nie idą do Gemini ani GPT."
+                : HasProgramPipe(CloudViewModel.SafeSettings(ProfilesFolder.FolderOf(name))) && !ProfilesFolder.IsOwn(name)
+                    ? "Polecenia wykonuje program " + (CloudViewModel.SafeSettings(ProfilesFolder.FolderOf(name))?.ProgramName ?? name)
+                      + " uruchomiony na tym komputerze (rura nazwana, bez sieci) — otwórz go przed poleceniem. "
+                      + (CloudViewModel.SafeDescription(ProfilesFolder.FolderOf(name)) ?? "")
                 : IsKnowledge(name)
                     ? (HarnessProfile.HasHostTools(ProfilesFolder.FolderOf(name)) ? NoExecutorText(name) + " " : "")
                       + "Umiejętność oparta na wiedzy: model szuka w dokumentacji (szukaj_wiedzy) i odpowiada, nie wykonuje poleceń. "
