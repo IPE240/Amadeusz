@@ -1,8 +1,8 @@
 # Okno Amadeusza: zakładki Czat, Code, Ustawienia
 
 - **Czat** — zwykła rozmowa z modelem; pod odpowiedzią gdzie liczył (ile modelu na karcie), tokeny, szybkość, czas. Enter wysyła, Shift+Enter nowa linia, Esc albo Stop przerywa. „Pamiętaj rozmowę” domyślnie wyłączone.
-- **Code** — asystent z umiejętnościami (tekla, cde, pliki, komputer, office, ocr, rfem, tablice, mkk, tlumaczenie, amadeusz…), który wykonuje polecenia albo odpowiada z wiedzy. Trzy poziomy uprawnień: Tylko czyta, Pyta o każdą zmianę, Bez pytania (poza kasowaniem). Z lewej panel rozmów.
-- **Ustawienia** — sekcje zwijane kliknięciem w nagłówek: Gdzie liczyć, Modele w chmurze, Menedżer poświadczeń, Umiejętności, Profile, OCR i czytanie plików, Udostępnianie, Kolejka, Czat.
+- **Code** — asystent z umiejętnościami (tekla, cde, pliki, komputer, office, ocr, rfem, cfd, tablice, mkk, tlumaczenie, amadeusz…): wykonuje polecenia albo odpowiada z wiedzy. Trzy poziomy uprawnień: Tylko czyta, Pyta o każdą zmianę, Bez pytania (poza kasowaniem). Z lewej panel rozmów.
+- **Ustawienia** — sekcje zwijane (klik w nagłówek): Gdzie liczyć, Modele w chmurze, Menedżer poświadczeń, Umiejętności, Profile, OCR i czytanie plików, Udostępnianie, Kolejka, Czat.
 Na górze: lista modeli (gwiazdka = ulubiony), Odśwież, przełącznik „Odblokuj dostęp do internetu”, „Zwolnij pamięć GPU”, wykres temperatury karty.
 
 # Whiteboard: tablica, rysowanie, Capture, odpowiedź na tablicy
