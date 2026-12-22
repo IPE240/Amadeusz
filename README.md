@@ -218,13 +218,16 @@ a z przełącznikiem `-Skrot` tworzy też skrót na pulpicie. Gdy okno jest otwa
   Z włączonym przełącznikiem każdy krok widać w rozmowie jako wpis „Krok N: wywołania → …” (surowy JSON w szczegółach),
   także w przebiegu podagentów. Wpisy zapisują się zawsze — przełącznik to tylko widok, działa też na starsze rozmowy.
 - **Brakujące umiejętności** (Code, tylko z polem **„Szukaj brakujących umiejętności”** nad rozmową — domyślnie wyłączone od
-  2026-11-20, bo model prosił o niepotrzebne umiejętności i zapychał kontekst): gdy do polecenia nie ma narzędzia w zaznaczonych umiejętnościach, Amadeusz nie odpowiada
-  „nie potrafię”, tylko przeszukuje pozostałe umiejętności (`znajdz_umiejetnosc`: nazwy, opisy, polecenia, karta) i prosi
-  o włączenie pasującej — w rozmowie pojawia się pytanie z przyciskami **Tak, włącz i ponów** / **Nie**. Po zgodzie umiejętność
-  dochodzi do zaznaczonych, a polecenie idzie jeszcze raz samo, z całą rozmową (najwyżej dwa ponowienia z rzędu). Katalog
-  pomija umiejętności ukryte, bez poświadczenia i te, których wybrany model w chmurze nie może liczyć. Gdy model mimo to
-  odpowie „nie mam narzędzia”, program sam przeszukuje umiejętności i podsuwa mu wynik, a za drugim razem sam pokazuje
-  przycisk zgody na najlepiej pasującą.
+  2026-11-20, bo model prosił o niepotrzebne umiejętności i zapychał kontekst; od 2026-12-22 szuka jak wyszukiwarka):
+  Amadeusz przeszukuje niezaznaczone umiejętności po fragmentach — karty, wiedza, polecenia (`znajdz_umiejetnosc`; przy
+  mocnym trafieniu program sam dokłada do polecenia krótki wycinek, np. wiersz tablic dla „Wy IPE 200”). Wiedzę czyta bez
+  włączania (`czytaj_z_umiejetnosci`). O włączenie całej umiejętności prosi tylko wtedy, gdy potrzebuje jej polecenia — w rozmowie
+  pojawia się pytanie z przyciskami **Tak, włącz i ponów** / **Nie** i szacunkiem zajmowanego kontekstu. Po zgodzie umiejętność
+  dochodzi do zaznaczonych, a polecenie idzie jeszcze raz samo, z całą rozmową (najwyżej dwa ponowienia z rzędu). Dołączoną
+  umiejętność model wyłącza sam (`wylacz_umiejetnosci`), a program wyłącza ją po 2 poleceniach bez użycia; zaznaczonych przez
+  Ciebie nie rusza. Katalog pomija umiejętności ukryte, bez poświadczenia i te, których wybrany model w chmurze nie może liczyć.
+  Gdy model mimo to odpowie „nie mam narzędzia” (albo zapyta tekstem „czy włączyć…”), program sam przeszukuje umiejętności
+  i podsuwa mu wynik, a za drugim razem sam pokazuje przycisk zgody na najlepiej pasującą.
 - **Podagenci** (Code): model może zlecić części pracy osobnym asystentom (`zlec_podagentowi`): każdy ma własną sesję
   i model, nie widzi rozmowy (dostaje tylko zadanie i dane), a kilka zleceń z jednego kroku liczy się równolegle na
   komputerach zaznaczonych w Ustawieniach → Gdzie liczyć (także „Ten komputer”). Program sam dobiera model do

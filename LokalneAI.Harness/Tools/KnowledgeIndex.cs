@@ -145,17 +145,53 @@ namespace LokalneAI.Harness.Tools
 
         /// <summary>Najlepsze fragmenty dla zapytania (najwyżej <paramref name="top"/>).</summary>
         public IList<string> Search(string query, int top = 3, int maxChars = 900)
+            => Find(query, top)
+                .Select(h => "[" + h.Source + " › " + h.Heading + "]\n" + Text.Shorten(h.Body.Trim(), maxChars))
+                .ToList();
+
+        /// <summary>Fragment indeksu: numer (do <see cref="Get"/>), źródło, nagłówek, treść i wynik BM25.</summary>
+        internal sealed class Hit
+        {
+            public int Id { get; set; }
+
+            public string Source { get; set; }
+
+            public string Heading { get; set; }
+
+            public string Body { get; set; }
+
+            public double Score { get; set; }
+
+            /// <summary>Ile różnych słów zapytania jest w tym fragmencie.</summary>
+            public int Matched { get; set; }
+
+            /// <summary>Ile różnych słów miało zapytanie.</summary>
+            public int Terms { get; set; }
+        }
+
+        /// <summary>Fragment o numerze z <see cref="Find"/>; null = nie ma.</summary>
+        internal Hit Get(int id)
+            => id < 0 || id >= _chunks.Count ? null : new Hit { Id = id, Source = _chunks[id].Source, Heading = _chunks[id].Heading, Body = _chunks[id].Body };
+
+        /// <summary>
+        /// Najlepsze fragmenty z numerami i wynikami (jak <see cref="Search"/>, bez skracania). Fragmenty z nagłówkiem, dla którego
+        /// <paramref name="always"/> zwraca true (nagłówek po <see cref="Text.Fold"/>), dochodzą do wyniku ponad <paramref name="top"/>,
+        /// jeśli mają choć jedno słowo zapytania.
+        /// </summary>
+        internal IList<Hit> Find(string query, int top, Func<string, bool> always = null)
         {
             var terms = Terms(query).Distinct().ToList();
             if (terms.Count == 0 || _chunks.Count == 0)
             {
-                return new List<string>();
+                return new List<Hit>();
             }
 
             const double k1 = 1.2, b = 0.75;
-            var scored = new List<KeyValuePair<Chunk, double>>();
-            foreach (var chunk in _chunks)
+            var scored = new List<KeyValuePair<int, double>>();
+            var matchedOf = new Dictionary<int, int>();
+            for (var i = 0; i < _chunks.Count; i++)
             {
+                var chunk = _chunks[i];
                 double score = 0;
                 var matched = 0;
                 foreach (var term in terms)
@@ -176,18 +212,31 @@ namespace LokalneAI.Harness.Tools
                     // Fragment ze wszystkimi słowami zapytania wygrywa z krótszym, w którym brakuje jednego — ważne, gdy słowo
                     // rozstrzygające (nazwa rodziny „IPE”) jest w tylu fragmentach, że samo prawie nic nie waży.
                     score *= Math.Sqrt((double)matched / terms.Count);
-                    scored.Add(new KeyValuePair<Chunk, double>(chunk, score));
+                    scored.Add(new KeyValuePair<int, double>(i, score));
+                    matchedOf[i] = matched;
                 }
             }
 
-            return scored
-                .OrderByDescending(s => s.Value)
-                .Take(top)
-                .Select(s => "[" + s.Key.Source + " › " + s.Key.Heading + "]\n" + Text.Shorten(s.Key.Body.Trim(), maxChars))
+            var ordered = scored.OrderByDescending(s => s.Value).ThenBy(s => s.Key).ToList();
+            var chosen = ordered.Take(Math.Max(1, top)).ToList();
+            if (always != null)
+            {
+                chosen.AddRange(ordered.Skip(chosen.Count).Where(s => always(Text.Fold(_chunks[s.Key].Heading ?? "").Trim())));
+            }
+
+            return chosen
+                .Select(s =>
+                {
+                    var hit = Get(s.Key);
+                    hit.Score = s.Value;
+                    hit.Matched = matchedOf[s.Key];
+                    hit.Terms = terms.Count;
+                    return hit;
+                })
                 .ToList();
         }
 
-        private static IEnumerable<string> Terms(string text)
+        internal static IEnumerable<string> Terms(string text)
         {
             foreach (Match match in WordPattern.Matches(Text.Fold(text)))
             {
