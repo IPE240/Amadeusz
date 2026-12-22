@@ -24,6 +24,7 @@ bezpieczeństwa. **Narzędzia wbudowane** wykonuje sama biblioteka. Format plik�
 |---|---|---|---|---|
 | [amadeusz](#amadeusz) | 5 | `szukaj_wiedzy` | `anthropic` | nie |
 | [cde](#cde) | 1 | `kalkulator`, `szukaj_wiedzy` | `anthropic` | nie |
+| [cfd](#cfd) | 8 | `szukaj_wiedzy` | — (tylko modele lokalne) | nie |
 | [cs_ifc](#cs_ifc) | 0 | `szukaj_wiedzy`, `kalkulator` | — (tylko modele lokalne) | tak |
 | [cs_konstrukcja](#cs_konstrukcja) | 0 | `szukaj_wiedzy`, `kalkulator` | — (tylko modele lokalne) | nie |
 | [cs_polaczenia](#cs_polaczenia) | 0 | `szukaj_wiedzy`, `kalkulator` | — (tylko modele lokalne) | nie |
@@ -107,6 +108,33 @@ Folder: [profile/cde](../profile/cde).
 | Polecenie | Opis | Parametry | Zmienia | Kończy turę |
 |---|---|---|---|---|
 | `zapytanie_sql` | Wykonuje jedno zapytanie SELECT (PostgreSQL 15) w bazie CDE biura ODS, tylko do odczytu, i zwraca wiersze. Wszystkie rachunki (SUM, COUNT, ROUND, AVG) wykonuj w SQL, nigdy w pamięci. Używaj tylko relacji z karty bazy i zawsze aliasów tabel. Godziny osoby tylko z timesheet.v_my_hours z filtrem person_id = '{{ja}}'. Przy listach dodawaj ORDER BY i LIMIT. | `sql` (`string`, wymagany) — jedno zapytanie SELECT (PostgreSQL 15)<br>`cel` (`string`, wymagany) — po co to zapytanie, jednym zdaniem | nie | nie |
+
+## cfd
+
+Wiatr z RWIND (CFD): prowadzi krok po kroku od folderu z wynikami RWIND i modelem RFEM 6 do podglądu 3D ciśnień w jednym pliku HTML (Edge, Chrome, bez internetu). Potem liczby dla powierzchni, największe ssanie i docisk, tabela do Excela i siły na sektory. Polecenia wykonuje skrypt C:\ODS\cfd_prezentacja\amadeusz.py (Python).
+
+Folder: [profile/cfd](../profile/cfd).
+
+| Ustawienie | Wartość |
+|---|---|
+| `chmura` | — (tylko modele lokalne) |
+| `internet` | nie |
+| `modele` | `qwen3.5:9b` |
+| `zakonczenie` | `model` |
+| `max_krokow` | 8 |
+| `narzedzia_wbudowane` | `szukaj_wiedzy` |
+| `narzedzia_sql` | — |
+
+| Polecenie | Opis | Parametry | Zmienia | Kończy turę |
+|---|---|---|---|---|
+| `cfd_wybierz_folder` | Otwiera okno wyboru folderu, w którym użytkownik wskazuje folder z wynikami RWIND i modelem RFEM. Użyj, gdy użytkownik nie podał ścieżki. Czeka, aż użytkownik wybierze. | — | nie | nie |
+| `cfd_wybierz_plik` | Otwiera okno wyboru pliku: model RFEM 6 (.rf6 albo tablice .xlsx) albo plik podziału na sektory (.json). | `rodzaj` (`string`, wymagany, jedna z: `model`, `sektory`) — model = plik modelu RFEM, sektory = plik podziału na sektory | nie | nie |
+| `cfd_sprawdz` | Sprawdza folder: jakie są wyniki RWIND i model RFEM, czy do siebie pasują, ile potrwa budowa podglądu. Pierwsze polecenie po poznaniu folderu. | `folder` (`string`, wymagany) — pełna ścieżka folderu z wynikami RWIND (podfoldery też są przeszukiwane)<br>`model` (`string`) — pełna ścieżka pliku .rf6 albo .xlsx, tylko gdy wynik o nią prosi albo użytkownik ją podał | nie | nie |
+| `cfd_zbuduj_podglad` | Buduje podgląd 3D ciśnień (plik HTML w Dokumenty\CFD_wyniki) i otwiera go w przeglądarce. Wołaj po cfd_sprawdz i zgodzie użytkownika, z folder i model z wyniku cfd_sprawdz. | `folder` (`string`, wymagany) — folder z wynikami RWIND<br>`model` (`string`) — plik modelu z wyniku cfd_sprawdz<br>`tytul` (`string`) — tytuł strony, tylko gdy użytkownik go poda<br>`wiatr` (`array<integer>`) — kierunki wiatru w stopniach, tylko gdy użytkownik chce wybrane, np. [90]<br>`sektory` (`string`) — pełna ścieżka gotowego pliku podziału na sektory (.json) od użytkownika<br>`sektory_z_wzoru` (`boolean`) — true = użyj wzoru sektorów przygotowanego przez cfd_sektory_wzor i poprawionego przez użytkownika | nie | nie |
+| `cfd_otworz` | Otwiera jeszcze raz ostatnio zbudowany podgląd 3D w przeglądarce. | — | nie | nie |
+| `cfd_cisnienie` | Liczby ciśnienia wiatru z RWIND: dla podanych powierzchni RFEM, największe ssanie i docisk albo tabela wszystkich powierzchni do Excela. | `folder` (`string`, wymagany) — folder z wynikami RWIND<br>`model` (`string`) — plik modelu z wyniku cfd_sprawdz<br>`co` (`string`, wymagany, jedna z: `powierzchnie`, `najwieksze`, `wszystkie`) — powierzchnie = podane numery, najwieksze = największe ssanie i docisk, wszystkie = tabela Excel<br>`powierzchnie` (`string`) — numery powierzchni RFEM, np. "1787" albo "1787 1790-1795"<br>`wiatr` (`array<integer>`) — tylko te kierunki wiatru w stopniach, np. [225] | nie | nie |
+| `cfd_sektory_wzor` | Przygotowuje wzór pliku podziału na sektory z wymiarami modelu i otwiera go w Notatniku, żeby użytkownik wpisał swoje linie podziału. | `folder` (`string`, wymagany) — folder z wynikami RWIND<br>`model` (`string`) — plik modelu z wyniku cfd_sprawdz | nie | nie |
+| `cfd_instaluj` | Instaluje brakujące biblioteki Pythona (numpy, openpyxl) potrzebne do liczenia. Tylko gdy wynik o to prosi i użytkownik się zgodził. | — | tak | nie |
 
 ## cs_ifc
 

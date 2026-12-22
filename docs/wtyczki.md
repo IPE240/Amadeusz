@@ -85,6 +85,25 @@ z oknem. Program nie dostaje okna rozmowy ani modelu — tylko krótką obsług�
 - **Kontrakt:** nazwy rury i poleceń sprawdza test w `LokalneAI.Harness.Tests` (dla TM: `ProgramPipeExecutorTests`); zmiana po jednej
   stronie wymaga zmiany po drugiej.
 
+### Droga D: Amadeusz uruchamia skrypt Twojego programu (Python)
+
+Gdy Twój program to skrypty Pythona bez okna (np. `cfd_prezentacja`: podgląd 3D wiatru z RWIND), Amadeusz może je wołać sam.
+Wzór: umiejętność `cfd` i skrypt `C:\ODS\cfd_prezentacja\amadeusz.py`.
+
+- **Strona programu:** jeden plik `.py`, który czyta ze standardowego wejścia jedną linię JSON UTF-8
+  `{"kontrakt":1,"polecenie":"…","argumenty":{…}}` (ta sama co w drodze C), sam sprawdza argumenty i drukuje tekst dla modelu.
+  Kod wyjścia 0 = wynik, inny = błąd. Dla małego modelu: wynik zaczyna się od `WYNIK`, błąd od `BŁĄD` z jednym `ZRÓB: …`, a każdy
+  wynik kończy się linią `NASTĘPNY KROK: …` — model prowadzi wtedy użytkownika przez cały proces bez znajomości programu.
+- **Strona Amadeusza:** umiejętność w `profile\<nazwa>\` z polami `"program"`, `"skrypt"` (pełna ścieżka `.py`) i opcjonalnie
+  `"limit_czasu_s"` w `profil.json` ([profile.md](profile.md)); parametry-ścieżki poleceń wpisz w `"sciezki"` w `narzedzia.json`.
+  Okno daje jej wykonawcę `ProgramScriptExecutor` — ogólnego, bez kodu dla konkretnego programu, bez powłoki (argumenty idą tylko
+  w JSON, nie w wierszu poleceń). Ścieżki muszą być pełne i w dozwolonych folderach; spoza nich sesja pyta użytkownika o dostęp.
+  Tylko umiejętności z instalatora; własna umiejętność z polem `skrypt` działa jako sama wiedza.
+- **Zgoda:** polecenia z `"zmienia_model": false` idą bez pytania; zmiana (np. instalacja bibliotek) — `true` i pytanie o zgodę.
+- **Porty:** żadnych.
+- **Kontrakt:** nazwy poleceń porównuje test w `LokalneAI.Harness.Tests` (dla `cfd`: `ProgramScriptExecutorTests` czyta słownik
+  `POLECENIA` w skrypcie, gdy repozytorium leży na komputerze); zmiana po jednej stronie wymaga zmiany po drugiej.
+
 ### Czego wtyczce nie wolno
 
 | Nie rób | Dlaczego / zamiast |
@@ -376,6 +395,7 @@ Polecenia gospodarza wykonuje wykonawca, którego dostarcza wtyczka. Biblioteki 
 | `whiteboard` | `WhiteboardExecutor` z własnym `IWhiteboardSurface` | `LokalneAI.Harness` |
 | `amadeusz` | tylko w oknie Amadeusza (`LokalneAI.App`) — wtyczka jej nie używa | — |
 | `transmittalmaster` (i każda z polem `rura`) | `ProgramPipeExecutor` (rura nazwana do uruchomionego programu) | `LokalneAI.Harness` |
+| `cfd` (i każda z polem `skrypt`) | `ProgramScriptExecutor` (skrypt Pythona programu biura) | `LokalneAI.Harness` |
 | `formatowanie`, `tablice`, `mkk`, `tlumaczenie`, `cs_*` | bez wykonawcy: same zasady i wiedza | — |
 
 Narzędzia wbudowane (`szukaj_wiedzy`, `kalkulator`, internet, podagenci, katalog umiejętności) wykonuje sama biblioteka.

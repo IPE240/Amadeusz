@@ -57,6 +57,13 @@ namespace LokalneAI.Harness.Profiles
         public bool FinishesTurn { get; set; }
 
         /// <summary>
+        /// Dodatkowe parametry tego polecenia, które są ścieżkami (klucz <c>sciezki</c> w <c>narzedzia.json</c>, np. <c>["model", "sektory"]</c>).
+        /// Strażnik bezpieczeństwa sprawdza je jak swoje stałe nazwy (<c>sciezka</c>, <c>folder</c>, <c>plik</c>…), a wykonawca skryptu
+        /// (<see cref="Tools.ProgramScriptExecutor"/>) — jeszcze, czy leżą w dozwolonych folderach. Lista może tylko dodać sprawdzenia, nie zdjąć.
+        /// </summary>
+        public IList<string> PathParameters { get; set; } = new List<string>();
+
+        /// <summary>
         /// Zwięzły opis w jednej linii: <c>nazwa(par1*, par2, typ∈{a|b}) — opis</c>; gwiazdka = wymagany.
         /// Jednostki są w nazwach parametrów (<c>_mm</c>, <c>_m</c>), więc długie opisy parametrów zwykle nie są potrzebne.
         /// </summary>

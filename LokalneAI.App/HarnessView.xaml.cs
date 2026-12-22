@@ -1102,13 +1102,19 @@ public partial class HarnessView : UserControl
     private static bool HasExecutor(string skill, ProfileSettings? settings)
         => !ProfilesFolder.IsOwn(skill)
             && (skill == WhiteboardView.SkillName || settings?.SqlTools.Count > 0 || IsFilesProfile(skill) || IsOfficeProfile(skill) || IsOcrProfile(skill)
-                || IsRfemProfile(skill) || IsAmadeuszProfile(skill) || skill == TeklaSkill || HasProgramPipe(settings));
+                || IsRfemProfile(skill) || IsAmadeuszProfile(skill) || skill == TeklaSkill || HasProgramPipe(settings) || HasProgramScript(settings));
 
     /// <summary>
     /// Umiejętność programu biura sterowanego przez rurę nazwaną na tym komputerze (pole <c>rura</c> w profil.json, np. TransmittalMaster):
     /// polecenia wykonuje <see cref="ProgramPipeExecutor"/>, a sprawdza i wykonuje je sam program. Tylko umiejętności z instalatora — patrz <see cref="HasExecutor"/>.
     /// </summary>
     private static bool HasProgramPipe(ProfileSettings? settings) => !string.IsNullOrEmpty(settings?.ProgramPipe);
+
+    /// <summary>
+    /// Umiejętność programu biura ze skryptem Pythona na tym komputerze (pole <c>skrypt</c> w profil.json, np. podgląd CFD): polecenia wykonuje
+    /// <see cref="ProgramScriptExecutor"/> — jedno uruchomienie skryptu na polecenie, ścieżki tylko z dozwolonych folderów. Tylko umiejętności z instalatora.
+    /// </summary>
+    private static bool HasProgramScript(ProfileSettings? settings) => !string.IsNullOrEmpty(settings?.ProgramScript);
 
     /// <summary>Nazwa umiejętności części sesji = nazwa jej folderu (pole „nazwa” w profil.json mogłoby udawać inną).</summary>
     private static string SkillOf(HarnessProfile part)
@@ -1364,6 +1370,20 @@ public partial class HarnessView : UserControl
                 // Amadeusz o sobie: stan, ustawienia, umiejętności, dzienniki (odczyt); przełączanie umiejętności tylko w rozmowie zakładki Code.
                 // Musi być przed mostem Tekli — inaczej jego polecenia trafiłyby do folderu wymiany.
                 executor = new SelfExecutor(this, canSwitchSkills);
+            }
+            else if (HasProgramScript(part.Settings))
+            {
+                // Skrypt programu biura (np. C:\ODS\cfd_prezentacja\amadeusz.py): JSON na wejściu, tekst na wyjściu; ścieżki w tych samych folderach co pliki.
+                var (roots, _) = FileRoots();
+                executor = new ProgramScriptExecutor(new ProgramScriptOptions
+                {
+                    ScriptPath = part.Settings.ProgramScript,
+                    ProgramName = part.Settings.ProgramName,
+                    AllowedRoots = roots,
+                    Timeout = part.Settings.ProgramScriptTimeoutSeconds > 0 ? TimeSpan.FromSeconds(part.Settings.ProgramScriptTimeoutSeconds) : TimeSpan.FromMinutes(10),
+                });
+                notes.Add("Polecenia umiejętności " + skill + " wykonuje skrypt " + (part.Settings.ProgramName ?? skill) + " na tym komputerze ("
+                    + part.Settings.ProgramScript + "). Ścieżki podawaj pełne; folder spoza dozwolonych — program sam zapyta użytkownika o dostęp.");
             }
             else if (HasProgramPipe(part.Settings))
             {
@@ -1624,7 +1644,8 @@ public partial class HarnessView : UserControl
         var isOffice = names.Any(IsOfficeProfile);
         var isOcr = names.Any(IsOcrProfile);
         var isRfem = names.Any(IsRfemProfile);
-        var isFiles = names.Any(IsFilesProfile) || isOffice || isOcr || isRfem;   // Office, OCR i RFEM używają tego samego pola z dozwolonymi folderami
+        var isScript = names.Any(n => !ProfilesFolder.IsOwn(n) && HasProgramScript(CloudViewModel.SafeSettings(ProfilesFolder.FolderOf(n))));
+        var isFiles = names.Any(IsFilesProfile) || isOffice || isOcr || isRfem || isScript;   // Office, OCR, RFEM i skrypty programów używają tego samego pola z dozwolonymi folderami
         var isComputer = names.Contains("komputer");
         var hasKnowledge = names.Any(IsKnowledge);
         var hasTekla = names.Any(n => n == TeklaSkill && !ProfilesFolder.IsOwn(n));
@@ -1639,7 +1660,7 @@ public partial class HarnessView : UserControl
         {
             roleNames = names;
         }
-        Panel.ResultPreviewLength = isComputer || isOffice || isOcr || isRfem || hasKnowledge ? 3000 : 600;
+        Panel.ResultPreviewLength = isComputer || isOffice || isOcr || isRfem || isScript || hasKnowledge ? 3000 : 600;
         TeklaOptions.Visibility = hasTekla ? Visibility.Visible : Visibility.Collapsed;
         CdeOptions.Visibility = isCde ? Visibility.Visible : Visibility.Collapsed;
         RefreshCdeText();
@@ -1683,6 +1704,10 @@ public partial class HarnessView : UserControl
                     ? "Przykład: „na czym teraz liczę?”, „jaki port bramy mam ustawiony?”, „przełącz na teklę”, „pokaż ostatnie błędy”, „jak podpiąć skrypt w Pythonie?”. "
                       + "Amadeusz czyta swój stan, ustawienia (bez danych logowania), umiejętności i dzienniki i przełącza umiejętności (za zgodą, od następnego polecenia); "
                       + "ustawień i plików programu nie zmienia. Tylko modele lokalne i Claude — dane Amadeusza nie idą do Gemini ani GPT."
+                : HasProgramScript(CloudViewModel.SafeSettings(ProfilesFolder.FolderOf(name))) && !ProfilesFolder.IsOwn(name)
+                    ? "Polecenia wykonuje skrypt programu " + (CloudViewModel.SafeSettings(ProfilesFolder.FolderOf(name))?.ProgramName ?? name)
+                      + " na tym komputerze (Python, " + CloudViewModel.SafeSettings(ProfilesFolder.FolderOf(name))?.ProgramScript + "). "
+                      + (CloudViewModel.SafeDescription(ProfilesFolder.FolderOf(name)) ?? "")
                 : HasProgramPipe(CloudViewModel.SafeSettings(ProfilesFolder.FolderOf(name))) && !ProfilesFolder.IsOwn(name)
                     ? "Polecenia wykonuje program " + (CloudViewModel.SafeSettings(ProfilesFolder.FolderOf(name))?.ProgramName ?? name)
                       + " uruchomiony na tym komputerze (rura nazwana, bez sieci) — otwórz go przed poleceniem. "

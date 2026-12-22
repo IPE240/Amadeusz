@@ -1,0 +1,75 @@
+{"narzedzia":[
+{
+  "nazwa": "cfd_wybierz_folder",
+  "opis": "Otwiera okno wyboru folderu, w którym użytkownik wskazuje folder z wynikami RWIND i modelem RFEM. Użyj, gdy użytkownik nie podał ścieżki. Czeka, aż użytkownik wybierze.",
+  "zmienia_model": false,
+  "parametry": {"type":"object","properties":{},"required":[],"additionalProperties":false}
+},
+{
+  "nazwa": "cfd_wybierz_plik",
+  "opis": "Otwiera okno wyboru pliku: model RFEM 6 (.rf6 albo tablice .xlsx) albo plik podziału na sektory (.json).",
+  "zmienia_model": false,
+  "parametry": {"type":"object","properties":{
+    "rodzaj": {"type":"string","enum":["model","sektory"],"description":"model = plik modelu RFEM, sektory = plik podziału na sektory"}},
+    "required":["rodzaj"],"additionalProperties":false}
+},
+{
+  "nazwa": "cfd_sprawdz",
+  "opis": "Sprawdza folder: jakie są wyniki RWIND i model RFEM, czy do siebie pasują, ile potrwa budowa podglądu. Pierwsze polecenie po poznaniu folderu.",
+  "zmienia_model": false,
+  "sciezki": ["model"],
+  "parametry": {"type":"object","properties":{
+    "folder": {"type":"string","description":"pełna ścieżka folderu z wynikami RWIND (podfoldery też są przeszukiwane)"},
+    "model": {"type":"string","description":"pełna ścieżka pliku .rf6 albo .xlsx, tylko gdy wynik o nią prosi albo użytkownik ją podał"}},
+    "required":["folder"],"additionalProperties":false}
+},
+{
+  "nazwa": "cfd_zbuduj_podglad",
+  "opis": "Buduje podgląd 3D ciśnień (plik HTML w Dokumenty\\CFD_wyniki) i otwiera go w przeglądarce. Wołaj po cfd_sprawdz i zgodzie użytkownika, z folder i model z wyniku cfd_sprawdz.",
+  "zmienia_model": false,
+  "sciezki": ["model", "sektory"],
+  "parametry": {"type":"object","properties":{
+    "folder": {"type":"string","description":"folder z wynikami RWIND"},
+    "model": {"type":"string","description":"plik modelu z wyniku cfd_sprawdz"},
+    "tytul": {"type":"string","description":"tytuł strony, tylko gdy użytkownik go poda"},
+    "wiatr": {"type":"array","items":{"type":"integer"},"description":"kierunki wiatru w stopniach, tylko gdy użytkownik chce wybrane, np. [90]"},
+    "sektory": {"type":"string","description":"pełna ścieżka gotowego pliku podziału na sektory (.json) od użytkownika"},
+    "sektory_z_wzoru": {"type":"boolean","description":"true = użyj wzoru sektorów przygotowanego przez cfd_sektory_wzor i poprawionego przez użytkownika"}},
+    "required":["folder"],"additionalProperties":false}
+},
+{
+  "nazwa": "cfd_otworz",
+  "opis": "Otwiera jeszcze raz ostatnio zbudowany podgląd 3D w przeglądarce.",
+  "zmienia_model": false,
+  "parametry": {"type":"object","properties":{},"required":[],"additionalProperties":false}
+},
+{
+  "nazwa": "cfd_cisnienie",
+  "opis": "Liczby ciśnienia wiatru z RWIND: dla podanych powierzchni RFEM, największe ssanie i docisk albo tabela wszystkich powierzchni do Excela.",
+  "zmienia_model": false,
+  "sciezki": ["model"],
+  "parametry": {"type":"object","properties":{
+    "folder": {"type":"string","description":"folder z wynikami RWIND"},
+    "model": {"type":"string","description":"plik modelu z wyniku cfd_sprawdz"},
+    "co": {"type":"string","enum":["powierzchnie","najwieksze","wszystkie"],"description":"powierzchnie = podane numery, najwieksze = największe ssanie i docisk, wszystkie = tabela Excel"},
+    "powierzchnie": {"type":"string","description":"numery powierzchni RFEM, np. \"1787\" albo \"1787 1790-1795\""},
+    "wiatr": {"type":"array","items":{"type":"integer"},"description":"tylko te kierunki wiatru w stopniach, np. [225]"}},
+    "required":["folder","co"],"additionalProperties":false}
+},
+{
+  "nazwa": "cfd_sektory_wzor",
+  "opis": "Przygotowuje wzór pliku podziału na sektory z wymiarami modelu i otwiera go w Notatniku, żeby użytkownik wpisał swoje linie podziału.",
+  "zmienia_model": false,
+  "sciezki": ["model"],
+  "parametry": {"type":"object","properties":{
+    "folder": {"type":"string","description":"folder z wynikami RWIND"},
+    "model": {"type":"string","description":"plik modelu z wyniku cfd_sprawdz"}},
+    "required":["folder"],"additionalProperties":false}
+},
+{
+  "nazwa": "cfd_instaluj",
+  "opis": "Instaluje brakujące biblioteki Pythona (numpy, openpyxl) potrzebne do liczenia. Tylko gdy wynik o to prosi i użytkownik się zgodził.",
+  "zmienia_model": true,
+  "parametry": {"type":"object","properties":{},"required":[],"additionalProperties":false}
+}
+]}

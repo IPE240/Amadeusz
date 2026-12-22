@@ -119,6 +119,13 @@ namespace LokalneAI.Harness.Tools
             "sciezka", "nowa_sciezka", "zrodlo", "cel", "wynik", "pliki", "zalaczniki", "folder", "plik", "katalog",
         };
 
+        /// <summary>
+        /// Czy argument o tej nazwie jest ścieżką: stała nazwa z <see cref="PathParameters"/> albo parametr wpisany w <c>sciezki</c>
+        /// polecenia w <c>narzedzia.json</c> (<see cref="Profiles.ToolDefinition.PathParameters"/>).
+        /// </summary>
+        public static bool IsPathParameter(ToolCall call, string name)
+            => name != null && (PathParameters.Contains(name) || call?.Definition?.PathParameters?.Contains(name) == true);
+
         private static readonly HashSet<string> ReadOnlyCopySource = new HashSet<string>(StringComparer.Ordinal) { "kopiuj" };
 
         private static readonly Regex UrlInText = new Regex(@"https?://[^\s<>""'`\)\]\}]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -462,7 +469,7 @@ namespace LokalneAI.Harness.Tools
             var sqlPurpose = !writes && call.GetString("sql") != null && !call.Arguments.TryGetProperty("zrodlo", out _);
             foreach (var property in call.Arguments.EnumerateObject())
             {
-                if (!PathParameters.Contains(property.Name) || sqlPurpose && property.Name == "cel")
+                if (!IsPathParameter(call, property.Name) || sqlPurpose && property.Name == "cel")
                 {
                     continue;
                 }

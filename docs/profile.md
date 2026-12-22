@@ -16,6 +16,10 @@ Gotowe profile:
 - [profile/czytanie](../profile/czytanie): Word `.docx`, PDF i obrazy jako Markdown, zamieniane przez program bez AI
   (`czytaj_dokument`, `dokument_do_md`, `pdf_info`); `DocumentConverter` i wykonawca `OcrExecutor` z `LokalneAI.Harness.Ocr`,
   domyślnie w każdym profilu razem z `formatowanie`;
+- [profile/cfd](../profile/cfd): przewodnik od wyników RWIND (`*_Surface.vtp`) i modelu RFEM 6 (`.rf6` albo tablice `.xlsx`) do podglądu
+  3D ciśnień wiatru w jednym pliku HTML; polecenia `cfd_wybierz_folder`, `cfd_wybierz_plik`, `cfd_sprawdz`, `cfd_zbuduj_podglad`,
+  `cfd_otworz`, `cfd_cisnienie`, `cfd_sektory_wzor`, `cfd_instaluj` wykonuje skrypt `C:\ODS\cfd_prezentacja\amadeusz.py`
+  (`ProgramScriptExecutor`, pole `skrypt`); każdy wynik kończy się linią „NASTĘPNY KROK”, więc model prowadzi użytkownika krok po kroku;
 - [profile/rfem](../profile/rfem): modele RFEM 5 (.rf5) czytane z pliku bez programu Dlubal (`rfem_info`, `rfem_pret`, `rfem_wezel`,
   `rfem_przekroje`, `rfem_przypadki`, `rfem_sily`, `rfem_szukaj_pretow`): węzły, pręty z długością i przekrojem, materiały, przypadki
   i kombinacje, siły w prętach z wyników solvera, oraz model otwarty w uruchomionym RFEM 5 przez RF-COM (`rfem_otwarty`,
@@ -70,7 +74,7 @@ Zasady okna dla umiejętności (audyt bezpieczeństwa 2026-11-27):
 
 - **Polecenia wykonują tylko umiejętności z instalatora, które program zna** (po nazwie folderu: `tekla` — most TeklaBridge
   albo symulator, `pliki`, `komputer`, `office`, `ocr`, `czytanie`, `rfem`, `amadeusz`, `whiteboard`, a z `narzedzia_sql` — baza,
-  a z polem `rura` — program biura przez rurę nazwaną, np. `transmittalmaster`).
+  a z polem `rura` — program biura przez rurę nazwaną, np. `transmittalmaster`, a z polem `skrypt` — skrypt Pythona programu biura, np. `cfd`).
   Każda inna umiejętność z poleceniami w `narzedzia.json` — w tym **każda własna** — działa jako sama wiedza: jej polecenia nie
   trafiają do modelu, a rozmowa mówi „program nie obsługuje poleceń umiejętności X — działa jako sama wiedza”. Własna umiejętność
   nie dostaje też bazy (`narzedzia_sql`, `poswiadczenie`).
@@ -217,6 +221,17 @@ listy): `"program": "TransmittalMaster", "rura": "TransmittalMaster.Sterowanie"`
 nazwaną na tym komputerze do uruchomionego programu (`ProgramPipeExecutor`, kontrakt 1 w [wtyczki.md](wtyczki.md), droga C).
 Nazwa rury: litery, cyfry, kropka, minus, podkreślenie — inna jest pomijana. Działa tylko w umiejętności z instalatora.
 Gdy program nie działa, model dostaje błąd z prośbą, żeby użytkownik go otworzył.
+
+**`program`, `skrypt` i `limit_czasu_s`** — umiejętność programu biura, który jest skryptem Pythona na tym komputerze (np. podgląd 3D
+wiatru z RWIND): `"program": "podgląd CFD", "skrypt": "C:\\ODS\\cfd_prezentacja\\amadeusz.py", "limit_czasu_s": 900`. Każde polecenie
+z `narzedzia.json` to jedno uruchomienie `python -X utf8 <skrypt>` z linią JSON kontraktu 1 na wejściu (`ProgramScriptExecutor`,
+[wtyczki.md](wtyczki.md), droga D); skrypt odpowiada tekstem, kod wyjścia inny niż 0 = błąd. Skrypt: pełna ścieżka na dysku tego
+komputera, rozszerzenie `.py` — inna jest pomijana. `limit_czasu_s` (10–3600, domyślnie 600) — po nim proces jest zabijany. Działa tylko
+w umiejętności z instalatora. Pythona wykonawca szuka sam (`python.exe` z PATH bez zaślepki Sklepu, typowe foldery instalacji, `py.exe`).
+
+**`sciezki` (w `narzedzia.json`, przy poleceniu)** — dodatkowe parametry, które są ścieżkami, np. `"sciezki": ["model", "sektory"]`.
+Strażnik bezpieczeństwa sprawdza je jak stałe nazwy (`sciezka`, `folder`, `plik`, `zrodlo`, `cel`…), a `ProgramScriptExecutor` — jeszcze,
+czy są pełne i leżą w dozwolonych folderach. Lista tylko dodaje sprawdzenia.
 
 **`internet`** — zgoda umiejętności na internet: czy po włączeniu przełącznika „Odblokuj dostęp do internetu” model dostaje
 narzędzia `szukaj_w_internecie` (DuckDuckGo) i `czytaj_strone` (`HarnessProfile.WithInternet()` + `SessionOptions.Web`).

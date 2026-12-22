@@ -240,7 +240,7 @@ namespace LokalneAI.Harness.Tools
         }
 
         /// <summary>Zamyka proces razem z procesami potomnymi (netstandard2.0 nie ma <c>Kill(true)</c>).</summary>
-        private static void KillTree(Process process)
+        internal static void KillTree(Process process)
         {
             try
             {
