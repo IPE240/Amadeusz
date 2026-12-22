@@ -311,10 +311,14 @@ namespace LokalneAI.Harness.Tools
             var output = new StringBuilder();
             var errors = new StringBuilder();
             var exited = new TaskCompletionSource<bool>();
+            // Koniec strumieni (e.Data == null): WaitForExit(int) na .NET Framework nie czeka na dokończenie czytania wyjścia,
+            // więc pod obciążeniem ostatnie wiersze skryptu przychodziły już po odczycie wyniku.
+            var outputDone = new TaskCompletionSource<bool>();
+            var errorsDone = new TaskCompletionSource<bool>();
             using (var process = new Process { StartInfo = start, EnableRaisingEvents = true })
             {
-                process.OutputDataReceived += (s, e) => Append(output, e.Data);
-                process.ErrorDataReceived += (s, e) => Append(errors, e.Data);
+                process.OutputDataReceived += (s, e) => { if (e.Data == null) outputDone.TrySetResult(true); else Append(output, e.Data); };
+                process.ErrorDataReceived += (s, e) => { if (e.Data == null) errorsDone.TrySetResult(true); else Append(errors, e.Data); };
                 process.Exited += (s, e) => exited.TrySetResult(true);
                 try
                 {
@@ -350,6 +354,7 @@ namespace LokalneAI.Harness.Tools
                 }
 
                 await Task.Run(() => process.WaitForExit(3000)).ConfigureAwait(false);
+                await Task.WhenAny(Task.WhenAll(outputDone.Task, errorsDone.Task), Task.Delay(3000)).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
                 if (timedOut)
                 {
