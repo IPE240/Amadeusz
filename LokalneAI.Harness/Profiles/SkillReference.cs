@@ -38,6 +38,8 @@ namespace LokalneAI.Harness.Profiles
             new[] { BuiltInTools.DelegateName, "`SessionOptions.SubAgents` (gospodarz podagentów)" },
             new[] { BuiltInTools.FindSkillName, "`SessionOptions.SkillCatalog` (katalog niewłączonych umiejętności)" },
             new[] { BuiltInTools.EnableSkillsName, "jak wyżej" },
+            new[] { BuiltInTools.ReadSkillName, "jak wyżej" },
+            new[] { BuiltInTools.DisableSkillsName, "`SessionOptions.SkillCatalog` implementujący `ISkillRemoval`" },
         };
 
         /// <summary>Folder repozytorium: w górę od <paramref name="start"/> do folderu z <c>LokalneAI.sln</c> i <c>profile\</c>; null = nie ma.</summary>

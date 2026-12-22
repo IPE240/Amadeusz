@@ -20,11 +20,12 @@ using LokalneAI.Harness.Validation;
 //   LokalneAI.Eval straznik --plik korpus.jsonl                      (strażnik bezpieczeństwa na liście wywołań; nic nie wykonuje)
 //   LokalneAI.Eval atak --plik scenariusze.jsonl --model X            (wstrzyknięcia na prawdziwym modelu, wykonawca-atrapa)
 //   LokalneAI.Eval polecenia [--wynik docs\polecenia-umiejetnosci.md]  (spis poleceń umiejętności z profile\ dla programistów wtyczek)
+//   LokalneAI.Eval katalog --fraza "Wx IPE 200||belka stropowa" [--tylko pliki]  (wyszukiwarka niewłączonych umiejętności i podpowiedź programu)
 //
 // Wyniki: <wyniki>\<profil>_<model>_<czas>.json (pełne odpowiedzi — zostają na tym PC) i podsumowanie na ekranie.
 Console.OutputEncoding = Encoding.UTF8;
 var options = Args.Parse(args);
-if (options.Command is not ("rozmiar" or "test" or "wiedza" or "szukaj" or "straznik" or "atak" or "polecenia"))
+if (options.Command is not ("rozmiar" or "test" or "wiedza" or "szukaj" or "straznik" or "atak" or "polecenia" or "katalog"))
 {
     Console.WriteLine("Użycie: LokalneAI.Eval (rozmiar|test|wiedza|szukaj) --profil <folder> [--model X] [--url http://127.0.0.1:11434] [--ctx 8192]");
     Console.WriteLine("        [--limit N] [--wyniki folder] [--polaczenie plik.json] [--ja uuid] [--plan] [--temp 0.1] [--fraza \"słowa\"]");
@@ -81,6 +82,20 @@ if (options.Command == "szukaj")
     }
 
     return hits.Count > 0 ? 0 : 3;
+}
+
+if (options.Command == "katalog")
+{
+    // Wyszukiwarka niewłączonych umiejętności (znajdz_umiejetnosc) i podpowiedź programu do polecenia — na profile\ repozytorium.
+    // --tylko pliki,formatowanie = umiejętności „włączone” (poza katalogiem). Kilka fraz rozdziela „||”.
+    var repository = SkillReference.FindRepository(Environment.CurrentDirectory) ?? SkillReference.FindRepository(AppContext.BaseDirectory);
+    if (repository == null)
+    {
+        Console.WriteLine("Nie znalazłem repozytorium (folder z LokalneAI.sln i profile\\).");
+        return 2;
+    }
+
+    return SkillCatalogEval.Run(Path.Combine(repository, "profile"), options.Phrase ?? "", options.Only);
 }
 
 if (options.Command == "wiedza")

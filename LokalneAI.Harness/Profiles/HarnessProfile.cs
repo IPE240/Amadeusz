@@ -221,9 +221,10 @@ namespace LokalneAI.Harness.Profiles
 
         /// <summary>
         /// Ten sam profil z narzędziami katalogu umiejętności (<see cref="BuiltInTools.FindSkillName"/>,
-        /// <see cref="BuiltInTools.EnableSkillsName"/>); dokłada je sesja, gdy gospodarz poda <see cref="Session.SessionOptions.SkillCatalog"/>.
+        /// <see cref="BuiltInTools.ReadSkillName"/>, <see cref="BuiltInTools.EnableSkillsName"/>, a z <paramref name="canDisable"/> także
+        /// <see cref="BuiltInTools.DisableSkillsName"/>); dokłada je sesja, gdy gospodarz poda <see cref="Session.SessionOptions.SkillCatalog"/>.
         /// </summary>
-        public HarnessProfile WithSkillSearch()
+        public HarnessProfile WithSkillSearch(bool canDisable = false)
         {
             if (Tools.Any(t => t.Name == BuiltInTools.FindSkillName))
             {
@@ -232,7 +233,13 @@ namespace LokalneAI.Harness.Profiles
 
             var tools = Tools.ToList();
             tools.Add(BuiltInTools.Get(BuiltInTools.FindSkillName));
+            tools.Add(BuiltInTools.Get(BuiltInTools.ReadSkillName));
             tools.Add(BuiltInTools.Get(BuiltInTools.EnableSkillsName));
+            if (canDisable)
+            {
+                tools.Add(BuiltInTools.Get(BuiltInTools.DisableSkillsName));
+            }
+
             return new HarnessProfile(Name, SystemText, tools, Settings, CardText, Examples, Knowledge, Folder, Glossary) { Description = Description, _parts = _parts };
         }
 

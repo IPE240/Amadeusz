@@ -70,6 +70,8 @@ public class SkillCatalogTests
     [InlineData("Nie jestem w stanie odczytać zawartości folderu.", true)]
     [InlineData("Nie otwieram plików ani nie przeglądam lokalnych folderów na Twoim komputerze. Wklej tekst.", true)]
     [InlineData("Nie mam wglądu w Twoją pocztę.", true)]
+    [InlineData("Nie potrafię otwierać plików w Excelu ani czytać ich zawartości.", true)]
+    [InlineData("Nie potrafię czytać plików Excel ani rysować wykresów.", true)]
     [InlineData("Belka waży 702 kg.", false)]
     [InlineData("Nie widzę błędu w tym zestawieniu.", false)]
     [InlineData("Nie mam pewności, czy to IPE 300 — podaj rysunek.", false)]
@@ -97,8 +99,9 @@ public class SkillCatalogTests
         Assert.Equal(new[] { "pliki" }, request.Skills);
         Assert.Contains("pokaz_zawartosc", request.Reason);
         var found = turn.Calls.First(c => c.Tool == BuiltInTools.FindSkillName);
-        Assert.StartsWith("Pasujące umiejętności", found.Result);
+        Assert.Contains("Polecenia do wykonania", found.Result);   // wyniki jak z wyszukiwarki, pod nimi umiejętności z poleceniami
         Assert.Contains("- pliki", found.Result);
+        Assert.Contains("[pliki#", found.Result);
         Assert.Equal("assistant", session.History.Last().Role); // historia gotowa do ponowienia polecenia
     }
 
@@ -193,10 +196,12 @@ public class SkillCatalogTests
         using var without = new HarnessSession(new ScriptedLlm(), profile, null);
         using var empty = new HarnessSession(new ScriptedLlm(), profile, null, new SessionOptions { SkillCatalog = new FakeCatalog(true) });
 
-        Assert.Contains("## Brakujące polecenia", with.SystemPrompt);
-        Assert.Contains("(niewłączone): pliki, rfem.", with.SystemPrompt);
+        Assert.Contains("## Inne umiejętności (niewłączone)", with.SystemPrompt);
+        Assert.Contains("Niewłączone: pliki (Pliki i foldery na tym komputerze: szukanie, czytanie, kopiowanie); rfem (", with.SystemPrompt);
         Assert.Contains("\"znajdz_umiejetnosc\"", with.StepSchemaJson);
-        Assert.DoesNotContain("Brakujące polecenia", without.SystemPrompt);
+        Assert.Contains("\"czytaj_z_umiejetnosci\"", with.StepSchemaJson);
+        Assert.DoesNotContain("\"wylacz_umiejetnosci\"", with.StepSchemaJson);   // katalog bez ISkillRemoval
+        Assert.DoesNotContain("Inne umiejętności", without.SystemPrompt);
         Assert.DoesNotContain("znajdz_umiejetnosc", without.StepSchemaJson);
         Assert.DoesNotContain("znajdz_umiejetnosc", empty.StepSchemaJson); // pusty katalog — nic do szukania
     }

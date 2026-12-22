@@ -266,7 +266,16 @@ Zasady: [docs/zasady-opisow-dla-ai.md](docs/zasady-opisow-dla-ai.md). W tym repo
   (kolejność subskrypcji ma znaczenie: ponowienie musi iść do nowej sesji). Po zgodzie sesja kończy turę bez kolejnego
   wywołania modelu. „Nie mam narzędzia” (odpowiedź albo pytanie) rozpoznaje `SkillCatalog.LooksLikeMissingTool`; wtedy program sam
   szuka (bez ścieżek z polecenia — folder „…\Rfem” wskazywał umiejętność rfem), raz podsuwa wynik modelowi, a za drugim razem sam pyta
-  o najlepiej pasującą (gemma4:12b po zwykłej uwadze tylko odpisał „Zrozumiałem” i nie wywołał narzędzia).
+  o najlepiej pasującą (gemma4:12b po zwykłej uwadze tylko odpisał „Zrozumiałem” i nie wywołał narzędzia; qwen3.5 pytał tekstem
+  „czy włączyć office?” — `SkillCatalog.AsksToEnable`). Od 2026-12-22 `znajdz_umiejetnosc` to wyszukiwarka fragmentów
+  (`Session\SkillSearchIndex.cs`: BM25 po poleceniach, `karta.md`, `system.md` i wiedzy niewłączonych umiejętności, numery
+  `umiejętność#n` stałe między sesjami, indeks umiejętności w pamięci procesu do zmiany plików), `czytaj_z_umiejetnosci` daje
+  wiedzę bez włączania, a sesja przy każdym poleceniu sama dokłada wycinek przy mocnym trafieniu (`SkillSearchIndex.Hint`) — sama
+  zasada w poleceniu systemowym nie wystarczała, qwen3.5 i tak zgadywał z pamięci. BM25 woli krótkie fragmenty: nagłówek
+  zaczynający się od pytanego oznaczenia idzie pierwszy (inaczej „1/2 IPE 200” wygrywał z „IPE 200” i model podawał Wy połówki).
+  Próg strojenia: `LokalneAI.Eval katalog --fraza "…||…" [--tylko pliki]`. Dołączone przez katalog umiejętności okno śledzi
+  (`HarnessView._catalogAdded`) i odznacza po 2 poleceniach bez użycia (`TrackAddedSkills` na `Panel.TurnCompleted`) albo na
+  `wylacz_umiejetnosci` (`ISkillRemoval`); zaznaczonych przez użytkownika nie rusza.
 - **Obrazy i tablica:** obraz idzie do modelu tylko, gdy model go widzi (`ModelItem.SeesImages`: `vision` w `/api/tags`
   Ollamy, modele w chmurze — tak); inaczej sam tekst z OCR. Obrazy zostają w historii sesji przy poleceniu (każdy krok wysyła
   je ponownie — duże zrzuty zmniejsza `ClipboardImages.Shrink` do 1568 px). Tablica (`WhiteboardView`): rysunki użytkownika

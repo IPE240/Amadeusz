@@ -35,6 +35,33 @@ namespace LokalneAI.Harness.Session
 
         /// <summary>Dodatkowe słowa do wyszukiwania (np. początek karty albo README).</summary>
         public string Keywords { get; }
+
+        /// <summary>
+        /// Folder umiejętności: <c>karta.md</c>, <c>system.md</c> i <c>wiedza\</c> trafiają do wyszukiwarki fragmentów
+        /// (<c>znajdz_umiejetnosc</c>, <c>czytaj_z_umiejetnosci</c>) — model czyta z nich wiedzę bez włączania umiejętności.
+        /// Null = szukanie tylko w opisie, poleceniach i <see cref="Keywords"/>.
+        /// </summary>
+        public string Folder { get; set; }
+
+        /// <summary>Dodatkowe foldery wiedzy (np. notatki użytkownika i wiedza pobrana z repozytoriów); null = brak.</summary>
+        public IReadOnlyList<string> KnowledgeFolders { get; set; }
+
+        /// <summary>Szacunek, ile tokenów kontekstu zajmie umiejętność po włączeniu (zasady, karta, polecenia); 0 = nie wiadomo.</summary>
+        public int PromptTokens { get; set; }
+    }
+
+    /// <summary>
+    /// Wyłączanie umiejętności dołączonych w tej rozmowie. Gdy katalog z <see cref="SessionOptions.SkillCatalog"/> to też
+    /// implementuje, sesja dostaje narzędzie <c>wylacz_umiejetnosci</c>: model zwalnia kontekst po zadaniu, do którego
+    /// dołączył umiejętność. Wyłączenie tylko zmniejsza możliwości, więc nie pyta o zgodę; gospodarz wykonuje je po turze.
+    /// </summary>
+    public interface ISkillRemoval
+    {
+        /// <summary>Umiejętności, które model może wyłączyć — tylko dołączone w tej rozmowie przez katalog, nie zaznaczone przez użytkownika.</summary>
+        IReadOnlyList<string> Removable { get; }
+
+        /// <summary>Wyłącza <paramref name="skills"/> po turze; <paramref name="reason"/> — zdanie modelu (dane). True = przyjęte. Wołane z wątku w tle.</summary>
+        Task<bool> RemoveAsync(IReadOnlyList<string> skills, string reason, CancellationToken cancellationToken);
     }
 
     /// <summary>
@@ -135,7 +162,10 @@ namespace LokalneAI.Harness.Session
 
         private static readonly Regex MissingTool = new Regex(
             @"\b(nie\s+(mam|posiadam|dysponuj[eę])\s+(odpowiedniego\s+|takiego\s+|potrzebnego\s+|żadnego\s+|zadnego\s+)?(narz[eę]dzi[ae]?|polece[nń]|dost[eę]pu|mo[zż]liwo[sś]ci|funkcj)"
-            + @"|nie\s+(potrafi[eę]|umiem|jestem\s+w\s+stanie|mog[eę])\s+(tego\s+|teraz\s+|samodzielnie\s+|bezpo[sś]rednio\s+)?(zrobi[cć]|wykona[cć]|sprawdzi[cć]|odczyta[cć]|otworzy[cć]|przeczyta[cć]|wy[sś]wietli[cć]|pokaza[cć]|wys[lł]a[cć]|zapisa[cć]|uruchomi[cć])"
+            + @"|nie\s+(potrafi[eę]|umiem|jestem\s+w\s+stanie|mog[eę])\s+(tego\s+|teraz\s+|samodzielnie\s+|bezpo[sś]rednio\s+)?(zrobi[cć]|wykona[cć]|sprawdzi[cć]|odczyta[cć]|otworzy[cć]|przeczyta[cć]|wy[sś]wietli[cć]|pokaza[cć]|wys[lł]a[cć]|zapisa[cć]|uruchomi[cć]"
+            // Formy niedokonane (2026-12-22, qwen3.5: „Nie potrafię otwierać plików w Excelu”, „nie potrafię … rysować wykresów”).
+            + @"|otwiera[cć]|czyta[cć]|odczytywa[cć]|rysowa[cć]|narysowa[cć]|sprawdza[cć]|wykonywa[cć]|uruchamia[cć]|pokazywa[cć]|wy[sś]wietla[cć]"
+            + @"|tworzy[cć]|utworzy[cć]|generowa[cć]|wygenerowa[cć]|edytowa[cć]|zapisywa[cć]|wysy[lł]a[cć]|przegl[aą]da[cć])"
             + @"|brak(uje)?\s+(mi\s+)?(narz[eę]dzi|polece[nń]|dost[eę]pu)"
             + @"|(narz[eę]dzia|polecenia)\s+nie\s+(pozwalaj|obejmuj)"
             + @"|nie\s+mam\s+jak\s+(to\s+)?(zrobi|sprawdzi|odczyta)"
@@ -158,6 +188,22 @@ namespace LokalneAI.Harness.Session
                + Describe(hits, hits).Substring(Describe(hits, hits).IndexOf('\n') + 1)
                + "\nWywołaj teraz wlacz_umiejetnosci: umiejetnosci = nazwa z tej listy, powod = jedno zdanie dla użytkownika, czego brakuje. "
                + "Użytkownik zobaczy przycisk zgody, a po zgodzie program sam ponowi polecenie.";
+
+        private static readonly Regex EnableWord = new Regex(@"\b(w[lł][aą]cz|uruchom|doda[cćjm]|aktywuj)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        /// <summary>
+        /// Umiejętność z <paramref name="offered"/>, o której włączenie model pyta tekstem („Czy włączyć umiejętność office?”) zamiast
+        /// wywołać <c>wlacz_umiejetnosci</c>; null = nie pyta o żadną z nich.
+        /// </summary>
+        public static SkillCatalogEntry AsksToEnable(string text, IEnumerable<SkillCatalogEntry> offered)
+        {
+            if (string.IsNullOrWhiteSpace(text) || offered == null || !EnableWord.IsMatch(text))
+            {
+                return null;
+            }
+
+            return offered.FirstOrDefault(s => Regex.IsMatch(text, @"(?<![\p{L}\d_])" + Regex.Escape(s.Name) + @"(?![\p{L}\d_])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant));
+        }
 
         private static readonly Regex Paths = new Regex(@"([a-zA-Z]:\\|\\\\)[^\s""'„”]*", RegexOptions.CultureInvariant);
 

@@ -146,10 +146,12 @@ namespace LokalneAI.Harness.Session
                 _profile = _profile.WithSubAgents();
             }
 
-            if (_options.SkillCatalog?.Skills != null && _options.SkillCatalog.Skills.Count > 0)
+            var removable = (_options.SkillCatalog as ISkillRemoval)?.Removable;
+            if ((_options.SkillCatalog?.Skills != null && _options.SkillCatalog.Skills.Count > 0) || (removable != null && removable.Count > 0))
             {
-                // Katalog umiejętności: zamiast „nie mam narzędzia” model szuka umiejętności i prosi o jej włączenie.
-                _profile = _profile.WithSkillSearch();
+                // Katalog umiejętności: model szuka fragmentów w niewłączonych umiejętnościach (wiedza bez włączania), prosi o włączenie
+                // tylko po polecenia, a dołączone w tej rozmowie wyłącza, gdy przestaną być potrzebne.
+                _profile = _profile.WithSkillSearch(_options.SkillCatalog is ISkillRemoval);
             }
 
             _systemPrompt = PromptBuilder.BuildSystem(_profile, _options);
@@ -420,6 +422,7 @@ namespace LokalneAI.Harness.Session
             var correction = earlierAnswer && TurnIntent.AsksForCorrection(typed);
             var webNudged = false;
             var skillNudged = false;
+            var nudgedSkills = new List<SkillCatalogEntry>();
             var giveUp = new GiveUpGuard.Turn();
             var hints = new List<string>();
             if (correction)
@@ -430,6 +433,18 @@ namespace LokalneAI.Harness.Session
             if (wantsWeb)
             {
                 hints.Add(hasWeb ? TurnIntent.WebHint : TurnIntent.NoWebHint);
+            }
+
+            if (_profile.Tools.Any(t => t.Name == BuiltInTools.FindSkillName) && _options.SkillCatalog?.Skills?.Count > 0)
+            {
+                // Program sam przeszukuje niewłączone umiejętności (bez modelu): przy mocnym trafieniu model dostaje wycinek z numerem,
+                // zanim zacznie zgadywać z pamięci (qwen3.5 z samą zasadą w poleceniu systemowym nie szukał — 2026-12-22).
+                var skillHint = SkillIndex.Hint(typed.Length > 0 ? typed : userText, new HashSet<string>(_profile.Tools.Select(t => t.Name), StringComparer.Ordinal));
+                if (skillHint != null)
+                {
+                    hints.Add(skillHint);
+                    _addedParts.Add("podpowiedź z umiejętności");
+                }
             }
 
             var userMessage = WithGlossary(userText);
@@ -507,20 +522,26 @@ namespace LokalneAI.Harness.Session
                     AddHistory(new LlmMessage("assistant", Text.Compact(stepJson)));
 
                     if ((kind == StepSchema.Question || kind == StepSchema.Answer) && _profile.Tools.Any(t => t.Name == BuiltInTools.FindSkillName)
-                        && !calls.Any(c => c.Tool == BuiltInTools.EnableSkillsName) && SkillCatalog.LooksLikeMissingTool(ReadText(stepJson))
+                        && !calls.Any(c => c.Tool == BuiltInTools.EnableSkillsName)
+                        && (SkillCatalog.LooksLikeMissingTool(ReadText(stepJson)) || SkillCatalog.AsksToEnable(ReadText(stepJson), nudgedSkills) != null)
                         && !calls.Any(c => !c.Success && FolderAccess.IsAccessProblem(c.Result)))   // „nie mam dostępu do folderu” to nie brak narzędzia
                     {
                         // „Nie mam narzędzia” (w odpowiedzi albo w pytaniu „wklej mi to”): program sam szuka w katalogu (bez ścieżek z polecenia).
                         // Najpierw to, czego według modelu brakuje („przeglądanie folderów”), potem polecenie — nazwa folderu „…Rfem” w poleceniu
                         // nie może przelicytować umiejętności, która naprawdę ma brakujące polecenie.
                         var skills = _options.SkillCatalog.Skills;
-                        var hits = SkillCatalog.Search(skills, SkillCatalog.WithoutPaths(ReadText(stepJson)))
+                        // Po podsuniętej liście model bywa, że pyta tekstem „Czy włączyć office?” zamiast wywołać wlacz_umiejetnosci
+                        // (qwen3.5, 2026-12-22) — wtedy wymieniona umiejętność idzie pierwsza i program sam pokazuje przycisk zgody.
+                        var asked = SkillCatalog.AsksToEnable(ReadText(stepJson), nudgedSkills);
+                        var hits = (asked != null ? new[] { asked } : new SkillCatalogEntry[0])
+                            .Concat(SkillCatalog.Search(skills, SkillCatalog.WithoutPaths(ReadText(stepJson))))
                             .Concat(SkillCatalog.Search(skills, SkillCatalog.WithoutPaths(typed.Length > 0 ? typed : userText)))
                             .Distinct().Take(SkillCatalog.MaxHits).ToList();
                         if (hits.Count > 0 && !skillNudged)
                         {
                             // Pierwszy raz: model dostaje znalezione umiejętności i ma poprosić o włączenie.
                             skillNudged = true;
+                            nudgedSkills.AddRange(hits);
                             warnings.Add("Model odpowiedział, że nie ma narzędzia — program znalazł umiejętność " + string.Join(", ", hits.Select(h => h.Name)) + " i każe poprosić o jej włączenie.");
                             Raise(new HarnessEvent(HarnessEventKind.Warning, warnings.Last()));
                             AddHistory(new LlmMessage("user", SkillCatalog.NudgeFor(hits)));
@@ -697,6 +718,16 @@ namespace LokalneAI.Harness.Session
                 var name = item.TryGetProperty("narzedzie", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() : "";
                 var arguments = item.TryGetProperty("argumenty", out var a) ? a : default(JsonElement);
                 var record = new ExecutedCall { Tool = name, Step = step, ArgumentsJson = arguments.ValueKind == JsonValueKind.Undefined ? "{}" : Text.Compact(arguments) };
+                if (executed.Any(c => c.Tool == BuiltInTools.EnableSkillsName && c.Success))
+                {
+                    // Po zgodzie na włączenie tura się kończy i program ponawia polecenie z nowymi poleceniami — reszta kroku byłaby
+                    // zgadywaniem starymi (qwen3.5 dołożył otworz_w_eksploratorze obok wlacz_umiejetnosci, 2026-12-22).
+                    Fail(record, "Pominięte: najpierw włączenie umiejętności — program ponowi polecenie.");
+                    executed.Add(record);
+                    Raise(new HarnessEvent(HarnessEventKind.ToolFinished, record.ToString(), record));
+                    continue;
+                }
+
                 var definition = _profile.FindTool(name);
                 if (definition == null)
                 {
@@ -1312,8 +1343,17 @@ namespace LokalneAI.Harness.Session
             var skills = catalog?.Skills ?? new SkillCatalogEntry[0];
             if (call.Name == BuiltInTools.FindSkillName)
             {
-                var hits = SkillCatalog.Search(skills, call.GetString("zadanie"));
-                return ToolResult.Ok(SkillCatalog.Describe(hits, skills));
+                return ToolResult.Ok(SkillIndex.Describe(SkillCatalog.WithoutPaths(call.GetString("zadanie")), skills));
+            }
+
+            if (call.Name == BuiltInTools.ReadSkillName)
+            {
+                return SkillIndex.Read(call.GetString("fragment"));
+            }
+
+            if (call.Name == BuiltInTools.DisableSkillsName)
+            {
+                return await DisableSkillsAsync(call, cancellationToken).ConfigureAwait(false);
             }
 
             var names = SubAgentRunner.ParseSkills(call.GetString("umiejetnosci"));
@@ -1339,6 +1379,57 @@ namespace LokalneAI.Harness.Session
             return approved
                 ? ToolResult.Ok("Włączam umiejętność " + list + " i ponawiam polecenie.")
                 : ToolResult.Error("Użytkownik nie zgodził się na włączenie: " + list + ". Odpowiedz krótko, czego brakuje do zadania, i nie proś o to samo drugi raz.");
+        }
+
+        private SkillSearchIndex _skillIndex;
+
+        /// <summary>Wyszukiwarka fragmentów katalogu — budowana przy pierwszym wyszukiwaniu (umiejętności z dużą wiedzą czyta raz na proces).</summary>
+        private SkillSearchIndex SkillIndex => _skillIndex ?? (_skillIndex = new SkillSearchIndex(_options.SkillCatalog?.Skills ?? new SkillCatalogEntry[0]));
+
+        /// <summary><c>wylacz_umiejetnosci</c>: tylko umiejętności dołączone w tej rozmowie (<see cref="ISkillRemoval.Removable"/>); bez pytania.</summary>
+        private async Task<ToolResult> DisableSkillsAsync(ToolCall call, CancellationToken cancellationToken)
+        {
+            var removal = _options.SkillCatalog as ISkillRemoval;
+            var removable = removal?.Removable ?? new string[0];
+            if (removable.Count == 0)
+            {
+                return ToolResult.Error("W tej rozmowie nie dołączono żadnej umiejętności — nie ma czego wyłączać (umiejętności zaznaczone przez użytkownika zostają).");
+            }
+
+            var chosen = new List<string>();
+            foreach (var name in SubAgentRunner.ParseSkills(call.GetString("umiejetnosci")))
+            {
+                var match = removable.FirstOrDefault(s => string.Equals(s, name, StringComparison.OrdinalIgnoreCase));
+                if (match == null)
+                {
+                    return ToolResult.Error("„" + name + "” nie była dołączona w tej rozmowie. Można wyłączyć: " + string.Join(", ", removable) + ".");
+                }
+
+                chosen.Add(match);
+            }
+
+            if (chosen.Count == 0)
+            {
+                return ToolResult.Error("Podaj w „umiejetnosci” nazwy z listy dołączonych: " + string.Join(", ", removable) + ".");
+            }
+
+            bool done;
+            try
+            {
+                done = await removal.RemoveAsync(chosen, call.GetString("powod") ?? "", cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception e)
+            {
+                return ToolResult.Error("Nie udało się wyłączyć: " + e.Message);
+            }
+
+            return done
+                ? ToolResult.Ok("Wyłączę " + string.Join(", ", chosen) + " po tej odpowiedzi (zwolni kontekst). Dokończ odpowiedź.")
+                : ToolResult.Error("Program nie wyłączył: " + string.Join(", ", chosen) + ".");
         }
 
         /// <summary>Pytanie gospodarza o włączenie umiejętności; błąd gospodarza = brak zgody (nic się nie włącza).</summary>

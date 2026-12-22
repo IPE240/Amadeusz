@@ -29,8 +29,14 @@ namespace LokalneAI.Harness.Tools
         /// <summary>Prośba o włączenie umiejętności (przycisk zgody w rozmowie; po zgodzie gospodarz włącza ją i ponawia polecenie).</summary>
         public const string EnableSkillsName = "wlacz_umiejetnosci";
 
+        /// <summary>Czytanie całego fragmentu niewłączonej umiejętności z wyniku <see cref="FindSkillName"/> (bez włączania).</summary>
+        public const string ReadSkillName = "czytaj_z_umiejetnosci";
+
+        /// <summary>Wyłączenie umiejętności dołączonych w tej rozmowie (dokładane, gdy katalog implementuje <see cref="Session.ISkillRemoval"/>).</summary>
+        public const string DisableSkillsName = "wylacz_umiejetnosci";
+
         /// <summary>Czy to narzędzie katalogu umiejętności (wykonywane przez <see cref="Session.ISkillCatalog"/> z opcji sesji).</summary>
-        public static bool IsSkillTool(string name) => name == FindSkillName || name == EnableSkillsName;
+        public static bool IsSkillTool(string name) => name == FindSkillName || name == EnableSkillsName || name == ReadSkillName || name == DisableSkillsName;
 
         /// <summary>Czy to narzędzie internetowe (wykonywane przez <see cref="WebAccess"/> z opcji sesji).</summary>
         public static bool IsWeb(string name) => name == WebSearchName || name == WebFetchName;
@@ -78,8 +84,24 @@ namespace LokalneAI.Harness.Tools
                 case FindSkillName:
                     return new ToolDefinition(
                         FindSkillName,
-                        "Szuka wśród niewłączonych umiejętności Amadeusza takiej, która ma polecenia do zadania (gdy Twoje polecenia tego nie robią). Zwraca pasujące umiejętności z ich poleceniami.",
-                        "{\"type\":\"object\",\"properties\":{\"zadanie\":{\"type\":\"string\",\"description\":\"czego brakuje, kilka słów, np. lista plików w folderze, odczyt modelu RFEM, mail w Outlooku\"}},\"required\":[\"zadanie\"],\"additionalProperties\":false}")
+                        "Wyszukiwarka w niewłączonych umiejętnościach Amadeusza (karty, wiedza, polecenia), jak Google: zwraca krótkie fragmenty z numerami i umiejętności z pasującymi poleceniami. Niczego nie włącza.",
+                        "{\"type\":\"object\",\"properties\":{\"zadanie\":{\"type\":\"string\",\"description\":\"kilka słów kluczowych, np. Wx IPE 200, lista plików w folderze, pręty modelu RFEM, mail w Outlooku\"}},\"required\":[\"zadanie\"],\"additionalProperties\":false}")
+                    {
+                        IsBuiltIn = true,
+                    };
+                case ReadSkillName:
+                    return new ToolDefinition(
+                        ReadSkillName,
+                        "Czyta cały fragment niewłączonej umiejętności z wyniku znajdz_umiejetnosc (np. wiersz tablic, zasadę, opis polecenia) — bez włączania umiejętności.",
+                        "{\"type\":\"object\",\"properties\":{\"fragment\":{\"type\":\"string\",\"description\":\"numer z nawiasu w wyniku znajdz_umiejetnosc, np. tablice#12\"}},\"required\":[\"fragment\"],\"additionalProperties\":false}")
+                    {
+                        IsBuiltIn = true,
+                    };
+                case DisableSkillsName:
+                    return new ToolDefinition(
+                        DisableSkillsName,
+                        "Wyłącza umiejętności dołączone w tej rozmowie, gdy nie są już potrzebne (zwalnia kontekst; od następnego polecenia). Bez pytania użytkownika.",
+                        "{\"type\":\"object\",\"properties\":{\"umiejetnosci\":{\"type\":\"string\",\"description\":\"nazwy po przecinku, z listy dołączonych\"},\"powod\":{\"type\":\"string\",\"description\":\"jedno zdanie: dlaczego już niepotrzebne\"}},\"required\":[\"umiejetnosci\"],\"additionalProperties\":false}")
                     {
                         IsBuiltIn = true,
                     };

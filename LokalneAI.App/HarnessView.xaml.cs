@@ -63,6 +63,8 @@ public partial class HarnessView : UserControl
         Panel.SessionFactory = CreateSession;
         Panel.NewSessionText = "Nowa rozmowa";
         Panel.TurnEnded += (_, _) => SaveCurrent(newPrompt: true);
+        // Dołączone z katalogu i nieużywane od kilku poleceń — odznaczane (przed TurnEnded, więc ApplyPendingSkills zrobi to po turze).
+        Panel.TurnCompleted += (_, turn) => TrackAddedSkills(turn);
         // Umiejętności wybrane przez model (wybierz_umiejetnosci) — dopiero po turze, sesja nie zmienia się w jej trakcie.
         Panel.TurnEnded += (_, _) => ApplyPendingSkills();
         // Po zgodzie na brakującą umiejętność (wlacz_umiejetnosci) — ponowienie polecenia; po ApplyPendingSkills, więc z nową sesją.

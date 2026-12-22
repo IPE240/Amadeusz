@@ -11,7 +11,7 @@ Zakładka **Whiteboard**: tablica z narzędziami jak w Lightshocie — Zaznacz (
 
 # Brakujące umiejętności: szukanie i przycisk „Tak, włącz i ponów”
 
-Działa tylko z polem „Szukaj brakujących umiejętności” nad rozmową (domyślnie wyłączone; ustawienie codeSkillSearch). Wtedy, gdy w zakładce Code do polecenia brakuje narzędzia, Amadeusz nie mówi „nie potrafię”: szuka wśród niezaznaczonych umiejętności (znajdz_umiejetnosc) i prosi o włączenie pasującej (wlacz_umiejetnosci). W rozmowie pojawia się pytanie z przyciskami **Tak, włącz i ponów** / **Nie**. Po zgodzie umiejętność dochodzi do zaznaczonych, a polecenie idzie jeszcze raz samo, z całą rozmową (najwyżej dwa ponowienia z rzędu). Pomijane są umiejętności ukryte, bez poświadczenia i niedozwolone dla wybranego modelu w chmurze. Tablica (Whiteboard) i podagenci tego nie mają.
+Działa tylko z polem „Szukaj brakujących umiejętności” nad rozmową (domyślnie wyłączone; ustawienie codeSkillSearch). Amadeusz przeszukuje niezaznaczone umiejętności jak wyszukiwarka (znajdz_umiejetnosc; przy mocnym trafieniu sam dokłada fragment do polecenia). Wiedzę czyta bez włączania (czytaj_z_umiejetnosci). O włączenie prosi tylko po polecenia (wlacz_umiejetnosci): przyciski **Tak, włącz i ponów** / **Nie**, polecenie idzie potem jeszcze raz. Dołączoną umiejętność wyłącza sam (wylacz_umiejetnosci) albo program po 2 poleceniach bez użycia. Tablica i podagenci tego nie mają.
 
 # Wklejony obrazek: OCR i obraz dla modelu (Code, Czat)
 

@@ -87,12 +87,24 @@ namespace LokalneAI.Harness.Session
 
             if (options?.SkillCatalog?.Skills != null && profile.Tools.Any(t => t.Name == Tools.BuiltInTools.FindSkillName))
             {
-                builder.AppendLine().AppendLine("## Brakujące polecenia");
-                builder.AppendLine("Gdy do zadania nie masz polecenia (żadne z Twoich narzędzi tego nie robi), NIE odpowiadaj, że nie potrafisz. "
-                    + "Najpierw " + Tools.BuiltInTools.FindSkillName + " z krótkim opisem tego, czego brakuje. Gdy wynik pokaże umiejętność z potrzebnym "
-                    + "poleceniem — " + Tools.BuiltInTools.EnableSkillsName + " (użytkownik zobaczy przycisk zgody; po zgodzie program ją włączy i sam ponowi polecenie). "
-                    + "Gdy nic nie pasuje albo użytkownik odmówi — dopiero wtedy powiedz, czego brakuje.");
-                builder.AppendLine("Inne umiejętności na tym komputerze (niewłączone): " + string.Join(", ", options.SkillCatalog.Skills.Select(s => s.Name)) + ".");
+                builder.AppendLine().AppendLine("## Inne umiejętności (niewłączone)");
+                builder.AppendLine(Tools.BuiltInTools.FindSkillName + " to wyszukiwarka w niewłączonych umiejętnościach: zwraca krótkie fragmenty z numerami. Szukaj, "
+                    + "zanim odpowiesz z pamięci na pytanie o dane z ich dziedzin (wartości z tablic, słownictwo, programy biura), i gdy brakuje Ci polecenia — "
+                    + "nie odpowiadaj „nie potrafię” bez szukania.");
+                builder.AppendLine("- Wiedza: przeczytaj fragment (" + Tools.BuiltInTools.ReadSkillName + ") i odpowiedz. Nie włączaj umiejętności dla wiedzy.");
+                builder.AppendLine("- Polecenie: " + Tools.BuiltInTools.EnableSkillsName + " tylko dla umiejętności, której polecenie musisz wykonać "
+                    + "(każda zajmuje kontekst; użytkownik zobaczy przycisk zgody, po zgodzie program ją włączy i sam ponowi polecenie).");
+                var removable = (options.SkillCatalog as ISkillRemoval)?.Removable;
+                if (removable != null && removable.Count > 0)
+                {
+                    builder.AppendLine("- Dołączone w tej rozmowie: " + string.Join(", ", removable) + ". Gdy któraś nie jest już potrzebna do tego, o co prosi użytkownik — "
+                        + Tools.BuiltInTools.DisableSkillsName + ".");
+                }
+
+                if (options.SkillCatalog.Skills.Count > 0)
+                {
+                    builder.AppendLine("Niewłączone: " + string.Join("; ", options.SkillCatalog.Skills.Select(s => s.Name + (string.IsNullOrWhiteSpace(s.Description) ? "" : " (" + ShortDescription(s.Description) + ")"))) + ".");
+                }
             }
 
             // Tylko gdy narzędzia sięgają do plików, programów albo sieci: SQL ma własnego strażnika (tylko odczyt), a Tekla czy tablica
@@ -146,6 +158,25 @@ namespace LokalneAI.Harness.Session
             }
 
             return builder.ToString().TrimEnd();
+        }
+
+        /// <summary>Opis umiejętności skrócony do listy niewłączonych: do pierwszej kropki, najwyżej 70 znaków na granicy słowa.</summary>
+        internal static string ShortDescription(string description)
+        {
+            var text = (description ?? "").Trim();
+            var dot = text.IndexOf(". ", System.StringComparison.Ordinal);
+            if (dot > 0)
+            {
+                text = text.Substring(0, dot);
+            }
+
+            if (text.Length <= 70)
+            {
+                return text.TrimEnd('.');
+            }
+
+            var cut = text.LastIndexOf(' ', 70);
+            return text.Substring(0, cut > 30 ? cut : 70).TrimEnd(',', ':', ';', ' ') + "…";
         }
 
         /// <summary>
