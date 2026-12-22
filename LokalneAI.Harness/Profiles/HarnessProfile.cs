@@ -100,8 +100,19 @@ namespace LokalneAI.Harness.Profiles
         /// </summary>
         public string ProgramPipe { get; set; }
 
-        /// <summary>Nazwa programu po drugiej stronie rury (<c>program</c> w <c>profil.json</c>) — do komunikatów, np. „TransmittalMaster”.</summary>
+        /// <summary>Nazwa programu po drugiej stronie rury albo skryptu (<c>program</c> w <c>profil.json</c>) — do komunikatów, np. „TransmittalMaster”.</summary>
         public string ProgramName { get; set; }
+
+        /// <summary>
+        /// Skrypt Pythona programu biura (<c>skrypt</c> w <c>profil.json</c>, pełna ścieżka do pliku <c>.py</c>, np. <c>C:\ODS\cfd_prezentacja\amadeusz.py</c>),
+        /// który wykonuje polecenia umiejętności przez <see cref="Tools.ProgramScriptExecutor"/>: jedno polecenie = jedno uruchomienie, JSON na wejściu,
+        /// tekst na wyjściu. Null = brak; ścieżka niepełna albo nie <c>.py</c> jest pomijana (<see cref="Tools.ProgramScriptExecutor.IsValidScriptPath"/>).
+        /// Okno Amadeusza daje takiego wykonawcę tylko umiejętnościom z instalatora.
+        /// </summary>
+        public string ProgramScript { get; set; }
+
+        /// <summary>Najdłuższy czas jednego polecenia skryptu w sekundach (<c>limit_czasu_s</c> w <c>profil.json</c>, 10–3600); 0 = domyślny wykonawcy.</summary>
+        public int ProgramScriptTimeoutSeconds { get; set; }
 
         /// <summary>Czy model liczony przez <paramref name="cloudProviderId"/> wolno użyć (null = model lokalny, zawsze wolno).</summary>
         public bool AllowsCloud(string cloudProviderId)
@@ -541,6 +552,7 @@ namespace LokalneAI.Harness.Profiles
                         item.TryGetProperty("szablon", out var szablon) && szablon.ValueKind == JsonValueKind.String ? szablon.GetString() : null)
                     {
                         FinishesTurn = item.TryGetProperty("konczy_ture", out var konczy) && konczy.ValueKind == JsonValueKind.True,
+                        PathParameters = GetStrings(item, "sciezki"),
                     });
                 }
             }
@@ -652,6 +664,12 @@ namespace LokalneAI.Harness.Profiles
                 var pipe = GetString(root, "rura");
                 settings.ProgramPipe = global::LokalneAI.Harness.Tools.ProgramPipeExecutor.IsValidPipeName(pipe) ? pipe : null;
                 settings.ProgramName = GetString(root, "program");
+                var script = GetString(root, "skrypt");
+                settings.ProgramScript = global::LokalneAI.Harness.Tools.ProgramScriptExecutor.IsValidScriptPath(script) ? script : null;
+                if (root.TryGetProperty("limit_czasu_s", out var limit) && limit.ValueKind == JsonValueKind.Number && limit.TryGetInt32(out var seconds))
+                {
+                    settings.ProgramScriptTimeoutSeconds = Math.Max(10, Math.Min(3600, seconds));
+                }
                 if (root.TryGetProperty("sql_reguly", out var rules) && rules.ValueKind == JsonValueKind.Array)
                 {
                     foreach (var rule in rules.EnumerateArray())

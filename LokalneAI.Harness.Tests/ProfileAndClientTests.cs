@@ -29,6 +29,7 @@ public class ProfileFilesTests
     [InlineData("cs_rysunki", 0)]
     [InlineData("cs_robot", 0)]
     [InlineData("amadeusz", 5)]
+    [InlineData("cfd", 8)]
     public void Profil_WczytujeSieZFolderu(string name, int hostTools)
     {
         var profile = HarnessProfile.Load(Paths.Profile(name));
