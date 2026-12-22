@@ -206,7 +206,7 @@ public class ProgramScriptExecutorTests : IDisposable
 
         Assert.Equal(@"C:\ODS\cfd_prezentacja\amadeusz.py", profile.Settings.ProgramScript);
         Assert.Equal(900, profile.Settings.ProgramScriptTimeoutSeconds);
-        Assert.Equal(new[] { "cfd_cisnienie", "cfd_instaluj", "cfd_otworz", "cfd_sektory_wzor", "cfd_sprawdz", "cfd_wybierz_folder", "cfd_wybierz_plik", "cfd_zbuduj_podglad" }, names);
+        Assert.Equal(new[] { "cfd_cisnienie", "cfd_instaluj", "cfd_otworz", "cfd_sektor", "cfd_sektory_wzor", "cfd_sprawdz", "cfd_wybierz_folder", "cfd_wybierz_plik", "cfd_zbuduj_podglad" }, names);
         Assert.Equal(new[] { "cfd_instaluj" }, profile.Tools.Where(t => t.Mutates).Select(t => t.Name).ToArray());
         Assert.Contains("sektory", profile.FindTool("cfd_zbuduj_podglad").PathParameters);
         Assert.All(profile.Tools.Where(t => t.Parameters.TryGetProperty("properties", out var p) && p.TryGetProperty("model", out _)),
